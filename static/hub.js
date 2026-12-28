@@ -44,7 +44,7 @@ const Hub=(()=>{
    })
  }
  function accounts(){
-   shell('账号凭证',note('仅接受平台令牌。不读取浏览器 Cookie，不要输入密码。建议短期、只读、最小范围。绑定本身不联网。移除仅解除本地绑定，平台端撤销请前往各自的令牌设置。')+
+   shell('账号凭证','<button type="button" class="btn" data-studio="authGuide">如何申请和绑定令牌？</button>'+note('仅接受平台令牌。不读取浏览器 Cookie，不要输入密码。建议短期、只读、最小范围。绑定本身不联网。移除仅解除本地绑定，平台端撤销请前往各自的令牌设置。')+
    note(info.windows?'保存在 Windows 凭据管理器。':'手填令牌仅留在服务进程内存。Docker 也可使用只读挂载。')+
    Object.keys(info.providers).map(s=>`<section class="h-card"><div class="h-split"><b>${esc(state.boards[s].name)}</b><a target="_blank" rel="noreferrer" href="${s==='github'?'https://github.com/settings/personal-access-tokens':'https://gitlab.com/-/user_settings/personal_access_tokens'}">平台令牌设置 ↗</a></div>
    ${note(s==='github'?'只发送给 api.github.com。选择所需的只读星标或关注权限。':'只发送给 gitlab.com。建议使用 read_api。')}
