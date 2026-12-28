@@ -12,6 +12,14 @@ class Checks(unittest.TestCase):
         self.addCleanup(setattr,app,'DB',original)
         app.DB=Path(temp.name)/'test.db'
         app.setup()
+    def test_chat_context(self):
+        m=dict(id='demo',ready=True,model='demo')
+        body=dict(model='demo',tag=engine.digest(m),request='用户：GitHub 项目\n助手：哪类？\n'+'视觉模型 '*400+'\n用户：只要5个')
+        with patch.object(engine,'profiles',return_value={'demo':m}):
+            self.assertEqual(engine.build(body,'plan')[2],body['request'])
+            with self.assertRaises(public_sites.Rejected):engine.build(dict(body,request='x'*16001),'plan')
+            with self.assertRaises(public_sites.Rejected):engine.build(dict(body,request=body['request']+' api_key=abc'),'plan')
+
     def test_plan_quota(self):
         m=dict(id='demo',ready=True,model='demo')
         body=dict(model='demo',tag=engine.digest(m),request='你：摘要，最多5条。助手：哪个平台？你：微博',confirmed=True)

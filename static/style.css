@@ -376,34 +376,22 @@ dialog:has(.studio){max-width:min(94%,780px);width:100%}
 #sunDock:hover{transform:rotate(-7deg) scale(1.07)}
 .sunFace{width:100%;height:100%;object-fit:contain}
 .sunFace.portrait{border-radius:50%;border:3px solid var(--card);background:var(--card)}
-#sunProfile{display:flex;align-items:center;gap:14px;margin-bottom:14px}
-#sunProfile .sunFace{width:62px;height:62px}
 #faceNote,.cmp small,.ranktrace{color:var(--muted);font-size:12px;display:block;margin-top:6px}
-dialog:has(#sunProfile){position:fixed;inset:auto 20px 20px auto;margin:0;width:min(430px,94vw);max-height:92dvh;border-radius:22px}
-dialog:has(#sunProfile)::backdrop{background:#0c28431a;backdrop-filter:none}
-dialog:has(#sunProfile) #panel{max-height:calc(92dvh - 64px);padding:14px 18px}
-#sunProfile+section.mi-intro{background:var(--tint);border-left:3px solid #ffb931}
-#sunProfile~details summary{cursor:pointer;color:var(--muted);padding:6px 0}
 .cmp{padding:15px 19px;margin-top:16px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
 .cmpbuttons{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}
 .cmpbuttons button{padding:6px 12px;background:var(--tint);border-radius:18px;font-size:13px}
 .cmpbuttons [aria-pressed=true]{background:var(--navy);color:white}
 .ranktrace{font-variant-numeric:tabular-nums}
 body{padding-bottom:90px}
-@media(max-width:600px){#sunDock{width:58px;height:58px;bottom:12px;right:12px}dialog:has(#sunProfile){right:3vw;bottom:12px}#sunProfile{gap:6px}#sunProfile .sunFace{width:46px;height:46px}}
+@media(max-width:600px){#sunDock{width:58px;height:58px;bottom:12px;right:12px}}
 
 #toast{inset:max(14px,env(safe-area-inset-top)) auto auto 50%;margin:0;border:0;z-index:9999;max-height:30vh;overflow:auto}
 .platforms [draggable=true],.board-edit[draggable=true]{cursor:grab}
 .board-edit{display:flex;align-items:center;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding:10px 0}
 .board-edit b{margin-right:auto}
 .board-edit .btn{padding:5px 9px;height:34px;font-size:13px}
-.gc-thread{display:grid;gap:10px;max-height:33vh;overflow:auto;margin:12px 0;scrollbar-width:thin}
-.gc-thread div{padding:10px 14px;border-radius:14px;background:var(--tint);width:fit-content;max-width:91%;overflow-wrap:anywhere;white-space:pre-wrap}
-.gc-thread .mine{justify-self:end;color:white;background:var(--navy)}
-.gc-thread small{display:block;opacity:.8}
 .gc-status{border-left:3px solid #21956f;padding:10px 14px;background:var(--tint);margin:12px 0;overflow-wrap:anywhere}
 .gc-status.bad{border-color:var(--accent)}
-#sunProfile~.st-foot{position:sticky;bottom:-14px;background:var(--card);padding:10px 0}
 @media(max-width:560px){.board-edit b{width:100%}}
 
 #switcher.fixed-bar{position:sticky;top:0;z-index:12;background:var(--bg);padding:8px 0;max-height:35vh;overflow:auto}
@@ -417,3 +405,48 @@ body{padding-bottom:90px}
 .connection-state[data-status=skip]{--signal:#cc8b22}
 .connection-state[data-status=pending]{--signal:#328bd8}
 .connection-state[data-status=pending] strong:before{background:transparent;border:2px solid var(--signal);border-right-color:transparent;animation:spin 1s linear infinite}
+
+/* The assistant stays open alongside the boards. */
+#sunDock[aria-expanded=true]{display:none}
+#gc-chat{
+ position:fixed;inset:0 0 0 auto;z-index:45;display:flex;flex-direction:column;
+ width:min(426px,100vw);height:100dvh;background:var(--card);border-left:1px solid var(--line);
+ box-shadow:-10px 0 40px #0b29411b;color:var(--txt);overflow:hidden;
+}
+@media(min-width:1360px){body:has(#gc-chat){padding-right:426px}body:has(#gc-chat) .top{flex-wrap:wrap;height:auto;min-height:70px;padding-block:10px;row-gap:8px}body:has(#gc-chat) .bar{flex-wrap:wrap}}
+.gc-top,.gc-model-row,.gc-input>div{display:flex;align-items:center;gap:8px}
+.gc-top{flex:none;padding:14px 16px;border-bottom:1px solid var(--line)}
+.gc-top b{font-size:17px;margin-right:auto}
+.gc-top .sunFace{width:38px;height:38px}
+.gc-top [data-studio=minimize]{font-size:25px}
+#gc-chat-prefs{padding:14px 18px;max-height:34dvh;overflow:auto;border-bottom:1px solid var(--line)}
+#gc-chat label{display:flex;align-items:center;gap:6px;margin:8px 0}
+.gc-thread{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:17px 18px 22px;background:var(--bg);scrollbar-width:thin}
+.gc-welcome{padding:clamp(4px,7vh,75px) 6px 0;text-align:center}
+.gc-welcome .sunFace{width:72px;height:72px;display:block;margin:0 auto 14px}
+.gc-welcome b{font-size:19px;color:var(--ink)}
+.gc-welcome p{margin-bottom:22px}
+#gc-chat .gc-welcome .btn{display:block;text-align:left;white-space:normal;width:100%;height:auto;line-height:1.65;background:var(--card);padding:12px 14px;border-radius:14px;margin-bottom:9px}
+.gc-welcome .btn:hover{border-color:var(--accent)}
+.gc-message{display:flex;flex-direction:column;align-items:flex-start;background:none;border:0;box-shadow:none;border-radius:0;margin:0 0 15px}
+.gc-message.mine{align-items:flex-end}
+.gc-message>div{background:var(--card);border:1px solid var(--line);border-radius:4px 16px 16px 16px;white-space:pre-wrap;line-height:1.7;max-width:93%;padding:10px 14px}
+.gc-message.mine>div{color:white;background:var(--navy);border-color:transparent;border-radius:16px 4px 16px 16px}
+.gc-thinking{font-size:13px;color:var(--muted)}
+.gc-plan{background:var(--card);padding:14px;border:1px solid var(--line);border-top:3px solid #e9ae3d;border-radius:14px}
+.gc-plan dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.gc-plan dt{color:var(--muted)}
+.gc-plan dd{margin:0}
+.gc-plan .btn{width:100%;margin-top:8px}
+.gc-composer{flex:none;border-top:1px solid var(--line);padding:12px 16px max(16px,env(safe-area-inset-bottom));max-height:52dvh;overflow:auto}
+#gc-planner{flex:1;min-width:0;width:0;min-height:34px;border:1px solid var(--line);background:var(--tint);border-radius:9px;padding:4px 8px;font-size:13px;margin:0;text-overflow:ellipsis}
+#gc-send-hint{font-size:12px;color:var(--muted);margin:7px 2px}
+#gc-send-hint.remote,#gc-chat-error{color:var(--accent)}
+#gc-chat-error:not(:empty){padding:6px 0 12px;font-size:13px}
+.gc-input{border:1px solid var(--line);border-radius:16px;padding:10px;background:var(--card)}
+.gc-input:focus-within{border-color:#418c9c;box-shadow:0 0 0 2px #418c9c24}
+#gc-request{display:block;width:100%;border:0;background:none;resize:none;outline:none;line-height:1.6;font-size:15px;padding:0 2px;margin:0 0 8px}
+.gc-input>div{justify-content:space-between}
+#gc-chat .gc-input small{font-size:11px}
+#gc-chat .gc-input .btn{min-width:65px}
+@media(max-height:560px){.gc-top{padding-block:6px}.gc-composer{padding-block:6px}#gc-request{height:28px}.gc-welcome{padding-top:0}}

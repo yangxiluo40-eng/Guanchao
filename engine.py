@@ -92,7 +92,7 @@ def build(b,kind='send'):
     except Exception:raise Rejected('请检查 models.json 接口配置。')
     ensure(m and m['ready'] and b.get('tag')==digest(m),'模型未就绪或配置已改变，请重新预览。')
     if kind=='plan':
-        request=valid_text(b['request'],1200)
+        request=valid_text(b['request'],16000)
         ensure(not re.search(r'(?:sk-[a-z0-9_-]{12,}|bearer\s+\S+|api[_ -]?key\s*[:=：])',request,re.I),'请移除疑似密钥。')
         system=(ROOT/'static'/'assistant-prompt.txt').read_text('utf8')
         n=min(1500,m.get('maxOut',1500))

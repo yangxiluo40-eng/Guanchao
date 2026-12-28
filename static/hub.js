@@ -64,7 +64,7 @@ const Hub=(()=>{
  function draw(){
    const rows=[...publicRows(),...privateRows,...Object.values(extras).flat()].filter(t=>!match(t,prefs.blocked)&&(!q||(t.title+' '+t.origin+' '+(t.desc||'')).toLowerCase().includes(q))&&(tab==='all'||t.group===tab));
    rows.sort((a,b)=>score(b)-score(a));
-   $('.date').textContent='观潮 3.4.2 Beta · 仅本机';
+   $('.date').textContent='观潮 3.4.3 Beta · 仅本机';
    $('.meta').textContent=rows.length+' 条内容 · 授权结果不进入公共榜、AI 或扩展';
    $('#switcher').innerHTML='';
    $('#extra').innerHTML=`<div class="h-tools"><button class="btn" data-work="list">采集工坊</button>${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
