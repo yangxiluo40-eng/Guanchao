@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>观潮 · 全网热榜</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap top">
+<button class="brand" data-page="home"><img src="mark.svg" alt="">观潮</button>
+<nav></nav>
+<div class="tools">
+<label class="search"><i data-icon="search"></i><input id="q" placeholder="搜索热点、平台" aria-label="搜索热点、平台" type="search" maxlength="100"><kbd>/</kbd></label>
+<button class="icon" title="切换明暗主题" id="theme" data-do="theme"></button>
+<button class="icon" title="网站与隐私" data-do="sites"><i data-icon="plus"></i></button>
+<button class="icon" title="采集设置" data-do="settings"><i data-icon="settings"></i></button>
+</div>
+</div></header>
+<main class="wrap">
+<section id="hero"><div class="date"></div><h1></h1><div class="meta"></div></section>
+<div id="switcher"></div><div id="extra"></div>
+<section class="bar"><div class="tabs"></div><div class="actions"></div></section>
+<section id="content" aria-label="热点内容"></section>
+<footer></footer>
+</main>
+<dialog><div class="dialogHead"><h2></h2><button class="icon" data-do="close" title="关闭"><i data-icon="close"></i></button></div><div id="panel"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="criteria.js"></script>
+<script src="app.js"></script>
+<script src="plugins.js"></script>
+</body>
+</html>

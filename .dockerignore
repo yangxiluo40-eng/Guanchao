@@ -1,0 +1,6 @@
+*
+!*.py
+!sample.json
+!edition.txt
+!static/
+!static/**

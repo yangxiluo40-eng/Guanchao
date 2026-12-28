@@ -1,0 +1,15 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest -v
+      - run: for f in static/*.js; do node --check "$f"; done
+      - run: docker compose config -q && docker compose up --build -d --wait --wait-timeout 120
+      - run: curl -fsS http://127.0.0.1:8768/api/state | python3 -c "import sys,json; assert json.load(sys.stdin)['edition']=='docker'"
+      - if: always()
+        run: docker compose down

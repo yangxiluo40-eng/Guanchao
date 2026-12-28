@@ -1,0 +1,21 @@
+services:
+  guanchao:
+    build: .
+    ports:
+      - "127.0.0.1:8768:8768"
+    volumes:
+      - gc_data:/app/data
+      - ./${GC_MODELS:-models.json}:/app/models.json:ro
+    environment:
+      GC_SOURCE: "${GC_SOURCE:-independent}"
+      GC_FEED: "${GC_FEED:-}"
+      GC_KEY_MAIN: "${GC_KEY_MAIN:-}"
+      TZ: "${GC_TZ:-Asia/Tokyo}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  gc_data: {}

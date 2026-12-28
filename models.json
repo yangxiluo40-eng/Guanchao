@@ -1,0 +1,20 @@
+{
+  "localOnly": true,
+  "dailyCalls": 10,
+  "dailyTokens": 60000,
+  "dailyBudget": 1,
+  "models": [
+    {
+      "id": "ollama",
+      "format": "chat",
+      "model": "qwen3:8b",
+      "url": "http://host.docker.internal:11434/v1/chat/completions"
+    },
+    {
+      "id": "lmstudio",
+      "format": "chat",
+      "model": "local-model",
+      "url": "http://host.docker.internal:1234/v1/chat/completions"
+    }
+  ]
+}
