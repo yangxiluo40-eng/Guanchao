@@ -17,6 +17,7 @@ class Source:
     unit: str
 
 SOURCES = {
+    'gitlab':Source('GitLab','公开高星项目','科技','https://gitlab.com/explore/projects','https://gitlab.com/api/v4/projects?visibility=public&order_by=star_count&per_page=30','星标'),
     'weibo': Source('微博','热搜榜','社交','https://s.weibo.com/top/summary','https://weibo.com/ajax/side/hotSearch','热度'),
     'zhihu': Source('知乎','热榜','社交','https://www.zhihu.com/hot','https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=50','热度'),
     'baidu': Source('百度','热搜榜','综合','https://top.baidu.com/board?tab=realtime','https://top.baidu.com/board?tab=realtime','热搜指数'),
@@ -72,7 +73,11 @@ def parse_baidu(raw):
             yield item('baidu',word[1],heat[1] if heat else '')
 
 def parse(src,raw):
-    if src == 'baidu':
+    if src=='gitlab':
+        for project in json.loads(raw):
+            if project.get('visibility')=='public':
+                yield item(src,project.get('path_with_namespace'),project.get('star_count'),project.get('web_url'),project.get('description'))
+    elif src == 'baidu':
         yield from parse_baidu(raw)
     elif src == 'github':
         for row in re.findall(r'<article\b[^>]*>(.*?)</article>', raw, re.S|re.I):
@@ -88,7 +93,14 @@ def parse(src,raw):
                            language=clean(language[1]) if language else '')
     elif src in ('it','un','hn','cv'):
         if re.search(r'<!ENTITY',raw,re.I): raise ValueError()
-        for node in ET.fromstring(raw).findall('.//{*}item'):
+        root=ET.fromstring(raw)
+        if src=='cv':
+            if root.tag.split('}')[-1].lower() not in ('rss','rdf','feed'):
+                raise SourceError('未收到论文订阅内容')
+            for entry in root.findall('.//{*}entry'):
+                link=next((x.get('href') for x in entry.findall('{*}link') if x.get('rel','alternate')=='alternate' and x.get('href')),None) or entry.findtext('{*}id')
+                yield item(src,entry.findtext('{*}title'),'',link,entry.findtext('{*}summary'))
+        for node in root.findall('.//{*}item'):
             yield item(src,node.findtext('{*}title'),'',node.findtext('{*}link'),node.findtext('{*}description'))
     else:
         j=json.loads(raw)
@@ -119,11 +131,26 @@ def parse(src,raw):
             for t in j:
                 yield item(src,t.get('title'),str(t.get('replies','')),t.get('url'),t.get('content'))
 
+class SourceError(ValueError):
+    pass
+
 def download(src):
+    try:
+        return _read(src,SOURCES[src].endpoint)
+    except (ET.ParseError,ValueError) as first:
+        if src!='cv':raise
+        try:
+            return _read(src,'https://rss.arxiv.org/atom/cs.CV')
+        except (ET.ParseError,ValueError) as second:
+            if str(first)==str(second)=='No rows':
+                raise SourceError('arXiv 两个订阅源均无可用论文，可能暂无更新。可点原站查看近期论文。') from None
+            raise SourceError('arXiv 订阅内容无法解析，请稍后重试或点击原站。') from None
+
+def _read(src,endpoint):
     source=SOURCES[src]
-    req=web.Request(source.endpoint,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+    req=web.Request(endpoint,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
         'Accept':'*/*','Referer':source.home,'Accept-Language':'zh-CN,zh;q=0.9,en;q=0.8'})
-    with web.urlopen(req,timeout=8) as r:
+    with web.urlopen(req,timeout=18) as r:
         data=r.read(5_000_001)
         if len(data)>5_000_000: raise ValueError()
         raw=data.decode(r.headers.get_content_charset() or 'utf-8',errors='replace')
@@ -152,7 +179,7 @@ def active_projects():
         req=web.Request('https://api.github.com/search/repositories?'+query,
                         headers={'Accept':'application/vnd.github+json','User-Agent':'Guanchao-local/2.1'})
         try:
-            with web.urlopen(req,timeout=8) as r:
+            with web.urlopen(req,timeout=18) as r:
                 repos.extend(json.loads(r.read(3_000_000))['items'])
         except (OSError,ValueError,KeyError):continue
     rows=[]

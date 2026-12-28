@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), dialog=$('dialog'), preview=!!window.DEMO;
 const icons={
+ mine:'M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M4 20a8 7 0 0 1 16 0Z',
  boards:'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
  filter:'M3 6H8M12 6H21M3 18H12M16 18H21M12 6a2 2 0 1 1-4 0a2 2 0 0 1 4 0M16 18a2 2 0 1 1-4 0a2 2 0 0 1 4 0',
  home:'M3 11L12 3L21 11V21H15V14H9V21H3Z',
@@ -35,11 +36,11 @@ const logos={
 };
 function logo(s){
  if(custom(s))return '<span class="logo website">'+esc(state.boards[s]?.name?.[0]?.toUpperCase()||'W')+'</span>';
- const [c,t]=({zhihu:['#1478fa','知'],it:['#de3230','IT'],un:['#288ed2','UN'],hn:['#f86519','Y'],cv:['#a92b22','X'],v2ex:['#3e4754','V₂'],toutiao:['#f64336','头']})[s]||[];
+ const [c,t]=({gitlab:['#df5727','GL'],zhihu:['#1478fa','知'],it:['#de3230','IT'],un:['#288ed2','UN'],hn:['#f86519','Y'],cv:['#a92b22','X'],v2ex:['#3e4754','V₂'],toutiao:['#f64336','头']})[s]||[];
  return '<svg class="logo" viewBox="0 0 30 30">'+(logos[s]||`<rect width="30" height="30" rx="7" fill="${c}"/><text x="15" y="22" fill="white" font-weight="bold" text-anchor="middle" font-size="${t?.length>1?16:21}">${t}</text>`)+'</svg>'
 }
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const pages={home:'全网总榜',boards:'平台分榜',rise:'升温榜',bell:'订阅',saved:'收藏'};
+const pages={home:'全网总榜',boards:'平台分榜',rise:'升温榜',mine:'我的信息流',bell:'订阅',saved:'收藏'};
 let platform='all',githubMode='picks',ticket='',siteBusy=false;
 const custom=s=>s.startsWith('custom_');
 const pad=n=>String(n).padStart(2,'0');
@@ -89,10 +90,29 @@ function group(rows){
  }
  return groups.map(x=>x.rows)
 }
+let riseView='rise',comparison=[];
+function movement(t){
+ return t.delta==='new'?'new':t.delta>0?'up':t.delta<0?'down':'flat'
+}
+function rankSource(s){return !custom(s)&&!['it','cv','un'].includes(s)}
+function compareHeader(){
+ const ids=state.enabled.filter(s=>rankSource(s)&&(cat==='全部'||state.boards[s].category===cat));
+ const ready=ids.filter(s=>state.boards[s].previousStamp);
+ const failed=ids.filter(s=>state.boards[s].error).length;
+ const counts={up:0,down:0,new:0,flat:0};
+ comparison.forEach(t=>counts[movement(t)]++);
+ const status=ready.length?'已对比 '+ready.length+' / '+ids.length+' 个排名来源':'还没有两次成功采集的排名来源';
+ return '<div class="cmp"><div><b>最近两次成功采集</b>　'+status+(failed?' · '+failed+' 个更新失败，沿用可用记录':'')+'</div><div class="cmpbuttons">'+
+ Object.entries({rise:'升温榜',all:'全部对比',up:'上升',flat:'持平',down:'下降',new:'新上榜'}).map(([k,label])=>`<button data-compare="${k}" aria-pressed="${riseView===k}">${label} ${k==='rise'?'':k==='all'?comparison.length:counts[k]}</button>`).join('')+'</div><small>升温榜按筛选标准展示。对比按同平台同标题匹配，保留搜索、分类和屏蔽条件。时间顺序的资讯、论文和自定义来源不参与。</small></div>'
+}
+function rangeText(t){
+ const b=state.boards[t.s],fmt=x=>new Date(x*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ return '<div class="ranktrace">'+(t.previousRank==null?'新上榜':('第 '+t.previousRank+' 名 → 第 '+t.rank+' 名'+(t.delta===0?' · 持平':'')))+'　'+fmt(b.previousStamp)+' → '+fmt(b.stamp)+(b.error?' · 上次更新失败':'')+'</div>'
+}
 function contentRows(){
  if(!state.enabled.includes(platform))platform='all';
  const ids=page==='boards'&&platform!=='all'?[platform]:state.enabled;
- const hasData=state.enabled.some(s=>state.boards[s].stamp)||(state.enabled.includes('github')&&state.projects.length>0);
+ const hasData=state.enabled.some(s=>state.boards[s].stamp||state.boards[s].paused)||(state.enabled.includes('github')&&state.projects.length>0);
  isSample=!hasData&&page!=='rise'&&page!=='saved'&&ids.some(s=>sample[s]);
  let current=ids.flatMap(s=>(isSample?sample[s]||[]:state.boards[s].rows).map(t=>({...t,s,sample:isSample,stamp:state.boards[s].stamp})));
  if(page==='boards'&&platform==='github'&&githubMode==='picks'&&state.projects.length)
@@ -100,7 +120,10 @@ function contentRows(){
  if(page==='saved')current=prefs.saved.filter(t=>state.boards[t.s]);
  else current=current.filter(t=>!match(t,prefs.blocked));
  if(page==='home')current=useHome(current,criteria('home'));
- if(page==='rise')current=useRise(current,criteria('rise'));
+ if(page==='rise'){
+  comparison=current.filter(t=>rankSource(t.s)&&t.delta!==undefined&&(cat==='全部'||cat===state.boards[t.s].category)&&(!q||(t.title+' '+state.boards[t.s].name+' '+t.desc+' '+(t.language||'')).toLowerCase().includes(q)));
+  current=riseView==='rise'?useRise(current,criteria('rise')):comparison.filter(t=>riseView==='all'||movement(t)===riseView)
+ }
  if(page==='boards'&&platform==='github')current=useGithub(current,criteria('github'),githubMode);
  else if(page==='boards')current=ids.flatMap(id=>{
   const rows=current.filter(t=>t.s===id);
@@ -148,11 +171,16 @@ function list(){
  return '<article class="list">'+g.map(arr=>{
  const t=arr[0];
  return `<div class="line">${logo(t.s)}<div class="lit"><button data-item="${items.indexOf(t)}" class="title">${hi(t.title)}</button>
- <div class="subline">${arr.map(v=>`<button data-item="${items.indexOf(v)}">${state.boards[v.s].name} · ${v.pool?'活跃精选':'第 '+v.rank+' 名'}</button>`).join('')}${stamp(t)}</div></div>
+ <div class="subline">${arr.map(v=>`<button data-item="${items.indexOf(v)}">${state.boards[v.s].name} · ${v.pool?'活跃精选':'第 '+v.rank+' 名'}</button>`).join('')}${stamp(t)}</div>${page==='rise'?rangeText(t):''}</div>
  ${delta(t)}<span class="count">${metric(t.heat)}</span>${bookmark(t)}</div>`
  }).join('')+'</article>'
 }
 function empty(){
+ if(page==='rise'){
+  const ready=state.enabled.some(s=>rankSource(s)&&state.boards[s].previousStamp);
+  const title=!ready?'等待同一平台的两次成功采集':!comparison.length?'当前条件下没有可对比的条目':riseView!=='rise'?'这一类没有变化记录':comparison.some(t=>t.delta>0)?'有上升条目，但未达到筛选标准':'本次对比没有名次上升';
+  return `<article class="empty">${ico('rise')}<h2>${title}</h2><p>${ready?'可以切换到全部对比，查看每条热点前后的名次。':'等本轮结束后再刷新。失败的请求不计入成功次数。'}</p>${ready&&riseView!=='all'?'<button class="btn" data-compare="all">查看全部对比</button>':'<button class="btn" data-do="settings">采集设置</button>'}</article>`
+ }
  const text=q?'没有匹配的热点':cat!=='全部'?'这个分类暂时没有内容':page==='saved'?'还没有收藏':page==='bell'?(prefs.sub.length?'当前没有命中关键词的热点':'添加关键词，关注你关心的消息'):page==='rise'?'暂无可比较的上升记录':'暂无榜单数据';
  const hint=page==='rise'?'至少需要两次成功采集。同一平台排名上升的热点会按上升名次排序。':page==='saved'?'点击热点标题，再点「收藏」即可保留。':page==='bell'?'支持中文、英文和短语，命中任一关键词即可。':'可以放宽筛选标准，或检查平台连接状态。';
  return `<article class="empty">${ico(q?'search':pages[page]&&page)}<h2>${text}</h2><p>${q||cat!=='全部'?'试试更短的搜索词或切换到全部分类。':hint}</p>
@@ -160,7 +188,7 @@ function empty(){
 }
 function render(){
  const now=new Date(), boards=state.boards,ids=state.enabled;
- items=contentRows();
+ items=page==='mine'?[]:contentRows();
  if(page==='home'){
   const kept=new Set(combined(items).flatMap(x=>x.cluster));
   items=items.filter(t=>kept.has(t))
@@ -174,9 +202,11 @@ function render(){
  $('nav').innerHTML=Object.entries(pages).map(([p,n])=>`<button data-page="${p}" class="${p===page?'selected':''}">${ico(p)}${n}</button>`).join('');
  $('.date').innerHTML=ico('calendar')+now.getFullYear()+' 年 '+(now.getMonth()+1)+' 月 '+now.getDate()+' 日　星期'+'日一二三四五六'[now.getDay()];
  $('h1').textContent=page==='boards'&&platform!=='all'?boards[platform].name:pages[page];
+ document.body.classList.toggle('personal',page==='mine');
+ if(page==='mine'){isSample=false;Hub.draw();return}
  $('#switcher').innerHTML=page==='boards'?platformBar():'';
  $('.meta').innerHTML=`<span><b>${sources}</b> 个平台</span><em></em><span><b>${items.length}</b> 条${page==='saved'?'收藏':'热点'}</span>${page==='saved'?'':`<em></em><button data-do="settings"><i class="dot ${isSample||hasCache||!latest?'amber':''}"></i>${offline}</button>`}`;
- $('#extra').innerHTML=page==='bell'?`<div class="chips">${prefs.sub.map((v,i)=>`<button data-remove="${i}" title="移除订阅">${esc(v)} ${ico('close')}</button>`).join('')}<button data-do="subscribe">${ico('plus')} 订阅关键词</button></div>`:'';
+ $('#extra').innerHTML=page==='rise'?compareHeader():page==='bell'?`<div class="chips">${prefs.sub.map((v,i)=>`<button data-remove="${i}" title="移除订阅">${esc(v)} ${ico('close')}</button>`).join('')}<button data-do="subscribe">${ico('plus')} 订阅关键词</button></div>`:'';
  $('.tabs').innerHTML=['全部','综合','社交','视频','科技','国际','自定义'].map(name=>`<button class="${cat===name?'active':''}" data-cat="${name}">${name}</button>`).join('');
  $('.tabs').hidden=page==='boards'&&platform!=='all';
  const adjustable=['home','boards','rise'].includes(page);
@@ -184,7 +214,7 @@ function render(){
  const online=state.edition==='online';
  $('.tools [data-do="sites"]').title=online?'下载自托管版':'网站与隐私';
  $('.tools [data-do="settings"]').title=online?'阅读设置':'采集设置';
- $('.date').innerHTML+=' · 3.2 β · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'本地版');
+ $('.date').innerHTML+=' · 3.3.0-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
  $('.actions').innerHTML=(adjustable?`<button class="btn adjust ${customOn?'filtered':''}" data-do="criteria">${ico('filter')}${customOn?'已自定义':'筛选标准'}</button>`:'')+`<button class="btn ai-hub" data-studio="home">${ico('ai')}插件中心</button>`+(page==='home'?`
  <button class="btn" data-do="sites">${ico('plus')}${online?"下载部署":"添加网站"}</button><button class="btn brief" data-do="brief">${ico('ai')}热点简报</button>`:'')+
  (page==='saved'?`<button data-do="export" class="btn">${ico('download')}导出</button>`:`<button class="btn refresh" data-sync="${page==='boards'?platform:'all'}" ${waiting?'disabled':''}>${ico('sync',waiting?'spin':'')}${waiting?'采集中':'刷新'}</button>`);
@@ -192,7 +222,7 @@ function render(){
  if(page==='home')$('#content').innerHTML=totalBoard();
  else if(page==='boards'&&!grid)$('#content').innerHTML=singleBoard();
  else $('#content').innerHTML=items.length?(grid?ids.map(card).join(''):list()):empty();
- $('footer').innerHTML=`<span>${isSample?'2026-12-27 离线样本，标题已简写，未计入趋势。':page==='rise'?'与上次成功采集相比 · 最近 '+criteria('rise').hours+' 小时 · 至少上升 '+criteria('rise').delta+' 名':'热度由各平台提供，仅在同一平台内比较。'}</span><button data-do="settings">${preview?'离线预览 · 启动完整版可联网采集':busy?'正在采集 '+busy+' 个平台':failed?failed+' 个来源更新失败':'管理 '+ids.length+' 个来源'} ${ico('right')}</button>`;
+ $('footer').innerHTML=`<span>${isSample?'2026-12-27 离线样本，标题已简写，未计入趋势。':page==='rise'&&riseView!=='rise'?'与各平台上次成功采集相比':page==='rise'?'与上次成功采集相比 · 最近 '+criteria('rise').hours+' 小时 · 至少上升 '+criteria('rise').delta+' 名':'热度由各平台提供，仅在同一平台内比较。'}</span><button data-do="settings">${preview?'离线预览 · 启动完整版可联网采集':busy?'正在采集 '+busy+' 个平台':failed?failed+' 个来源更新失败':'管理 '+ids.length+' 个来源'} ${ico('right')}</button>`;
 }
 
 
@@ -204,13 +234,13 @@ function modal(title,content){
 }
 function settings(){
  if(state.edition==='online')return Studio.publicSettings();
- modal('采集设置',`<form id="settings">
- <div class="buttons" style="margin-bottom:12px"><button class="btn" type="button" data-studio="models">${ico('ai')}AI 模型与 API</button><button class="btn" type="button" data-studio="assistant">用户助手</button><button class="btn" type="button" data-studio="guide">用户指南</button></div>
+ modal('采集设置',`<div class="buttons"><button class="btn" data-hub="access">身份与访问</button><button class="btn" data-hub="extensions">扩展中心</button><button class="btn" data-hub="health">采集诊断</button></div><form id="settings">
+ <div class="buttons" style="margin-bottom:12px"><button class="btn" type="button" data-studio="models">${ico('ai')}AI 模型与 API</button><button class="btn" type="button" data-studio="guide">用户指南</button></div>
  <button type="button" class="btn" data-do="sites">${ico('plus')}网站管理与本地隐私</button><h3>自动采集 · ${{independent:'独立模式',official:'官方模式',mixed:'混合模式'}[state.mode]||'本机'}</h3>
  <label>默认间隔（分钟）<input class="field" name="minutes" type="number" min="0" max="10080" required value="${state.minutes}"></label>
  <p>0 表示仅手动。下方可逐站设置秒数，留空沿用默认，0 单独关闭自动采集。正在采集的来源会跳过重复请求。请遵守来源频率限制。</p>
  <h3>平台与连接状态</h3>
- ${Object.entries(state.boards).map(([s,b])=>`<label class="source">${logo(s)}<span>${b.name}</span><small>${preview?(sample[s]?'含样本':'仅完整版'):state.active.includes(s)?'采集中…':esc(b.error)||(b.stamp?'成功 · '+when(b.stamp,true):'待采集')}</small><input type="checkbox" name="src" value="${s}" ${state.enabled.includes(s)?'checked':''}></label><label>间隔（秒）<input class="field" type="number" min="0" max="604800" name="rate-${s}" value="${state.intervals?.[s]??''}" placeholder="沿用默认"></label>`).join('')}
+ ${Object.entries(state.boards).map(([s,b])=>`<label class="source">${logo(s)}<span>${b.name}</span><small>${preview?(sample[s]?'含样本':'仅完整版'):state.active.includes(s)?'采集中…':b.paused?'已暂停公共采集':esc(b.error)||(b.stamp?'成功 · '+when(b.stamp,true):'待采集')}</small><input type="checkbox" name="src" value="${s}" ${state.enabled.includes(s)?'checked':''}></label><label>间隔（秒）<input class="field" type="number" min="0" max="604800" name="rate-${s}" value="${state.intervals?.[s]??''}" placeholder="沿用默认"></label>`).join('')}
  <h3>屏蔽关键词</h3><input class="field" name="blocked" value="${esc(prefs.blocked.join('，'))}" placeholder="多个词用逗号隔开">
  <p>命中标题的内容将从榜单和订阅中隐藏，收藏不受影响。</p>
  <label class="source">浏览器通知订阅更新<input name="notify" type="checkbox" ${prefs.notify?'checked':''} ${preview?'disabled':''}></label>
@@ -284,9 +314,13 @@ function notify(){
 }
 async function update(){
  const data=await api('state');
+ if(data.version!=='3.3.0-beta'||!['windows','docker'].includes(data.edition)){
+   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.3.0-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
+   return
+ }
  if(data.edition==='online'&&prefs.hiddenSources)data.enabled=data.enabled.filter(s=>!prefs.hiddenSources.includes(s));
  if(!state||JSON.stringify(data)!==JSON.stringify(state)){
-  state=data;
+  state=data;Hub.observe();
   const keep=prefs.saved.filter(v=>state.boards[v.s]);if(keep.length!==prefs.saved.length){prefs.saved=keep;save()}
   notify();render()
  }
@@ -309,7 +343,7 @@ async function refresh(s){
  if(state.edition==="online"){await update();return toast("已读取总站最近一次采集结果")}
  if(preview)return modal('开启实时采集','<p>当前是离线预览，展示 2026-12-27 的历史样本。请解压完整版并双击 Start.cmd，浏览器会自动打开本地采集页面。</p>');
  const r=await api('refresh',s==='all'?{}:{source:s});
- if(!r.started.length)return toast(r.active.length?'采集中，请稍候':'没有可刷新的来源');
+ if(!r.started.length)return toast(r.active.length?'采集中，请稍候':'当前无可刷新公共来源，请检查身份与访问');
  pending=true;await poll()
 }
 document.addEventListener('click',async e=>{
@@ -318,6 +352,7 @@ document.addEventListener('click',async e=>{
  const d=el.dataset;
  try{
  if(d.preset!==undefined){preset(d.preset);return}
+ if(d.compare){riseView=d.compare;render();return}
  if(d.page){platform='all';navigate(d.page)}
  if(d.platform){platform=d.platform;cat='全部';q=$('#q').value='';page='boards';expanded.clear();render();window.scrollTo(0,0)}
  if(d.git){githubMode=d.git;render()}
@@ -529,10 +564,10 @@ async function confirmSite(){
  finally{siteBusy=false}
 }
 async function removeSite(s){
- if(!confirm(s==='all'?'确定清除当前观潮数据并关闭自动采集？此操作无法撤销。':'移除此网站及其采集记录和收藏？'))return;
+ if(!confirm(s==='all'?'确定清除采集数据、本地账号绑定、扩展、兴趣与浏览器偏好并关闭自动采集？外部令牌、挂载文件和模型凭据须单独管理。此操作无法撤销。':'移除此网站及其采集记录和收藏？'))return;
  try{
   if(!preview)await api('purge',{source:s});
-  if(s==='all'){localStorage.removeItem('gc3');localStorage.removeItem('gc3-studio');location.reload();return}
+  if(s==='all'){localStorage.removeItem('guanchao.sun.avatar.v1');localStorage.removeItem('gc3');localStorage.removeItem('gc3-studio');for(const k of ['installed','interest','feeds'])localStorage.removeItem('gc33.'+k);Hub.clear();location.reload();return}
   prefs.saved=prefs.saved.filter(t=>t.s!==s);if(prefs.criteria){delete prefs.criteria[s];if(prefs.criteria.home)delete prefs.criteria.home.weights[s]}save();await update();sites()
  }catch(e){alert(e.message)}
 }

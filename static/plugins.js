@@ -17,15 +17,15 @@ const Studio=(()=>{
  let ctx={},pool=[],options={},filtered=[],chosen=new Set(),pending=null,busy=false,focusOne=false,explicit=false;
  const persist=()=>{localStorage.setItem(storage,JSON.stringify(conf))};
  const hosted=()=>state.edition==='online'||preview;
- const allPlugins=()=>catalog.concat(conf.plugins);
+ const allPlugins=()=>catalog.concat(conf.plugins,Hub.prompts());
  const find=id=>allPlugins().find(p=>p[0]===id);
  const btn=(a,name,id='',style='')=>`<button type="button" class="btn ${style}" data-studio="${a}" data-id="${esc(id)}">${esc(name)}</button>`;
  const check=(on)=>on?' checked':'';
  const opt=(v,label,current)=>`<option value="${esc(v)}" ${v===current?'selected':''}>${esc(label)}</option>`;
  const split=s=>words(String(s||'').toLowerCase());
- const tabs=(active)=>`<div class="st-tabs">${[['home','新建任务'],['assistant','用户助手'],['models','模型管理'],['plugins','插件管理'],['tasks','我的任务'],['history','运行记录'],['guide','用户指南']].map(([a,n])=>btn(a,n,'',active===a?'on':'')).join('')}</div>`;
+ const tabs=(active)=>`<div class="st-tabs">${[['home','新建任务'],['models','模型管理'],['plugins','插件管理'],['tasks','我的任务'],['history','运行记录'],['guide','用户指南']].map(([a,n])=>btn(a,n,'',active===a?'on':'')).join('')}</div>`;
  const hint=s=>`<p class="st-note">${esc(s)}</p>`;
- const show=(title,html,tab)=>modal(title,`<div class="studio">${tab?tabs(tab):''}${html}<p role="alert" id="st-error"></p></div>`);
+ const show=(title,html,tab)=>modal(title,`<div class="studio">${tab&&tab!=='assistant'?tabs(tab):''}${html}<p role="alert" id="st-error"></p></div>`);
  function warn(msg){const e=$('#st-error');if(e){e.textContent=msg;e.scrollIntoView?.({block:'nearest'})}else toast(msg)}
  function eligible(t){return !prefs.blocked.some(w=>t.title.toLowerCase().includes(w.toLowerCase()))}
  function matches(t,o){
@@ -71,11 +71,12 @@ const Studio=(()=>{
   let content='';
   if(hosted())content=hint('此版本不接收私人密钥。可以在设备上使用本机规则和已就绪的浏览器 AI。添加 API 地址、密钥及定时任务请使用 Windows 或 Docker 版。')+(preview?'':btn('downloads','下载自托管版'));
   else if(!p)content=hint(ctx.error||'服务暂不可用。请核对当前版本。');
-  else content=`<div class="st-head"><div><b>我的模型</b><p>今日已用 ${u[0]} / ${p.calls} 次，预留 $${u[2].toFixed(4)} / $${p.cost}</p></div>${btn('modelEdit','＋ 添加模型','','primary')}</div>
-  <details class="mi-budget" ${p.localOnly?'open':''}><summary>${p.localOnly?'仅允许本机模型':'允许已配置的云端模型'} · 调整每日限额</summary>
-  <form id="gc-policy"><label class="mi-line"><input name="localOnly" type="checkbox"${check(p.localOnly)}>仅本机模型，禁止调用远程接口</label>
+  else content=`<div class="st-head"><div><b>我的模型</b><p>今日已用 ${u[0]} / ${p.calls} 次，预留 $${u[2].toFixed(4)} / $${p.cost}</p></div>${btn('modelEdit','＋ 添加模型 / API','','primary')}</div>
+  <details class="mi-budget" open><summary>云端 API 与每日限额</summary>
+  <p>开启后可选择已配置的第三方模型。所选材料或助手需求将发往服务商，可能收费。请勿发送隐私信息。未填写单价时，预算无法准确估计。</p>
+  <form id="gc-policy"><label class="mi-line"><input name="cloud" type="checkbox"${check(!p.localOnly)}>允许调用云端 API（勾选后保存）</label>
   <div class="mi-three">${modelField('dailyCalls','次数',p.calls,'type="number" min="0" max="100000" required')}${modelField('dailyTokens','预估 token',p.tokens,'type="number" min="0" max="1000000000" required')}${modelField('dailyBudget','预算（美元）',p.cost,'type="number" min="0" max="100000" step="any" required')}</div>${btn('policySave','保存访问范围与限额')}</form></details>
-  ${ctx.models.map(m=>`<section class="st-card"><div class="st-head"><b>${esc(m.name||m.id)} · ${esc(m.model)}</b><small>${m.blocked?'已被仅本机模式拦截':!m.ready?'缺少密钥':m.local?'本机配置':'云端配置'}</small></div>
+  ${ctx.models.map(m=>`<section class="st-card"><div class="st-head"><b>${esc(m.name||m.id)} · ${esc(m.model)}</b><small>${m.blocked?'请在上方开启云端 API 并保存':!m.ready?'缺少密钥':m.local?'本机配置':'云端配置'}</small></div>
   <p>${esc(m.url)}<br>${esc(m.id)} · ${esc(m.format)} · ${esc(({none:'无密钥',env:'环境变量',file:'挂载的密钥文件',vault:ctx.vault?'Windows 凭据管理器':'进程内存'})[m.auth])} · 上限 ${m.maxOut||4096} tokens</p>
   <div class="buttons">${btn('modelEdit','编辑',m.id)}${m.ready?btn('modelTest','测试连接',m.id):''}${m.ready&&m.format==='chat'?btn('modelList','获取模型列表',m.id):''}${btn('modelRemove','删除',m.id)}</div></section>`).join('')}
   ${hint('配置就绪不代表已连接。连接测试会发送一条简短的测试消息，可能计费。') }`;
@@ -117,8 +118,8 @@ const Studio=(()=>{
   let ep,payload,note;
   if(a==='policySave'){
    const f=formData('#gc-policy');
-   payload={localOnly:f.has('localOnly'),dailyCalls:+f.get('dailyCalls'),dailyTokens:+f.get('dailyTokens'),dailyBudget:+f.get('dailyBudget')};
-   if(!payload.localOnly&&ctx.policy.localOnly&&!confirm('允许使用已配置的远程模型？这可能恢复此前暂停的云端定时任务。'))return;
+   payload={localOnly:!f.has('cloud'),dailyCalls:+f.get('dailyCalls'),dailyTokens:+f.get('dailyTokens'),dailyBudget:+f.get('dailyBudget')};
+   if(!payload.localOnly&&ctx.policy.localOnly&&!confirm('确认开启云端 API？所选内容将发送给服务商，可能产生费用。此前暂停的云端定时任务也可能恢复。'))return;
    ep='model-limits';note='已更新权限与额度'
   }else if(a==='modelSave'){
    const f=formData('#gc-model');
@@ -127,6 +128,7 @@ const Studio=(()=>{
    for(const k of ['maxOut','inputPrice','outputPrice'])payload[k]=Number(f.get(k));
    if(payload.format==='gemini')payload.url=payload.url.replace('{model}',payload.model);
    if(payload.secret&&payload.clearKey)throw Error('请在更换和清除密钥中选择一种。');
+   if(payload.url.startsWith('https://')&&!confirm('请核对服务商地址：'+payload.url+'\n使用此接口会向该服务商发送请求内容，可能产生费用。只应使用可信服务商。'))return;
    if((payload.secret||payload.clearKey)&&!confirm('确认保存到此模型配置？\n'+payload.url+'\n新密钥仅在你调用或测试时传给该接口。'))return;
    ep='model-save';note='已保存，可以测试连接'
   }else{
@@ -155,9 +157,7 @@ const Studio=(()=>{
  // The planner can produce an inert task draft only. It never controls network targets.
  let docs,proposalTime='',proposal=null,requestText='',planner='local',planning=null;
  async function guideFiles(){
-  if(!docs)docs=preview?window.DEMO.docs:await Promise.all(['guide.txt','assistant-prompt.txt'].map(async path=>{
-   const r=await fetch('/'+path);if(!r.ok)throw Error('无法读取内置指南。请确认前后端版本一致。');return r.text()
-  }));
+  if(!docs)docs=["观潮 3.3.0-beta 用户指南\n\n一、先做一个任务\n打开「主界面右下角的观潮助手」，试着说“每天晚上八点，只看 GitHub 今日新增至少 100 星的 Python 项目，排除教程，最多 5 条，用中文说明用途”。先看助手复述的目标、条件、模型和时间，再决定返回修改或确认填入。没有明确来源时请补充来源，不会默认扩大到全部平台。\n\n二、哪些动作需要确认\n输入与修改需求不会自动调用模型。选择“本机规则”时只在浏览器解析常用说法，不调用 AI。选择 AI 时，先核对接口和输入，再请求方案。助手会收到这份指南、规划指令和你输入的文字，不会附带榜单内容、收藏、历史任务、个人站点或密钥。请勿在文字里写入秘密。规划请求也可能计费。\n“确认并填入”仅打开一份可编辑的草稿，不会直接保存任务、开通定时、运行摘要或更改已有任务。若目标插件尚未启用，按钮会写明“确认启用插件并填入”，点下后会同时启用该插件。保存手动任务和授权定时任务是两件事。处理当次材料时，核对实际条目后还要确认发送。取消或关闭方案即可放弃草稿。\n\n三、模型与插件\nWindows 和 Docker 版打开「模型管理」。先设置只允许本机还是允许云端，以及每日调用、预估 token 和费用上限。添加模型时写清名称、唯一标识、完整请求地址、模型 ID 和接口格式。兼容接口通常使用以 /v1/chat/completions 结束的地址。自定义中转会收到发往它的密钥和材料，只用你信任的地址。Gemini 接口需将模型名写入完整地址。密钥写在专用输入框，不放进网址。保存后可点“测试”发送一条简短测试请求，可能收费。模型列表仅在兼容服务提供对应接口时可用，失败可手填。\n每个插件可分别指定默认模型，一个模型可绑定多个插件。用户助手使用规划模型，真正的摘要、翻译等使用任务所选的执行模型。一个任务使用一个处理插件，创建多个任务可以配合使用。切换默认模型不会改写已授权任务。修改接口或更换凭据后，旧的定时授权需要重新核对。\n在线版和离线预览不接收服务商密钥。可以使用本机规则，或在浏览器提供了可用模型时用浏览器 AI。没有 AI 时仍可整理清单、导出材料，不会把规则结果标成 AI 摘要。\n\n四、范围与条件\n可选内置来源包括微博、知乎、百度、抖音、哔哩哔哩、GitHub、今日头条、IT之家、V2EX、arXiv 计算机视觉、联合国新闻和 Hacker News。可按单个或多个来源、最近 1 至 168 小时、各榜前 1 至 50 名、总计 1 至 50 条选择。时间是采集时间。任一关键词满足一个即可，全部关键词必须同时满足，排除词优先。GitHub 支持编程语言、今日新增星标下限。翻译、摘要、论文解读、相似事件、项目导读、价值评估、排名观察、每日简报、材料精读均可用。\n默认只发送来源、名次和标题。简介、星标与变化指标需明确勾选。原文精读只处理已有简介或你在单条页面粘贴的片段，不自动下载正文。手动模式可逐条勾选。定时模式只支持内置来源的最新原榜，每天一次，使用服务端时钟，不继承当前页面的搜索或手选条目。服务停止时不能执行。进入「我的任务」可以查看和停止后台任务。\n\n五、排查问题\n没有匹配内容时，先检查来源是否更新，再检查筛选条件。模型不可用时，核对地址、模型名、密钥和云端 API 开关。连接测试只检查模型是否回应，不会读取新闻。浏览器清单与手动任务保存在当前浏览器，后台结果保存在本机服务数据库。清空记录不退还当日额度，也不删除模型配置。删除模型请在模型管理中单独操作。", "你是观潮任务助手。先阅读用户指南，只负责把需求写成可核对的草案。禁止执行、保存、启用、删除、索要密钥或承诺已执行。信息不足、来源不明或功能不支持时只返回 {\"question\":\"一句澄清问题\"}。否则只返回一个 JSON 对象。goal 用通俗中文概括目的，禁止编造处理结果。只选择用户要求的来源，不扩大权限。用户说不要某个来源时不要把它加入 sources。只在用户明确要求时使用定时、简介或指标。\n格式 {\"goal\":\"目的\",\"name\":\"任务名\",\"plugin\":\"digest\",\"sources\":[\"github\"],\"any\":[],\"all\":[],\"none\":[],\"languages\":[],\"gain\":0,\"hours\":24,\"top\":50,\"limit\":10,\"at\":\"\",\"lang\":\"中文\",\"excerpt\":false,\"metrics\":false,\"custom\":\"\"}\nplugin 可选 digest摘要、translate翻译、code项目、paper论文、merge相似、value评分、trend排名、daily简报、read精读。来源标识 weibo、zhihu、baidu、douyin、bili、github、toutiao、it、v2ex、cv、un、hn 分别对应指南来源顺序。any、all、none 是任一词、必含词、排除词。languages 是编程语言。gain 是 GitHub 今日新增星标下限。at 手动留空，每日用 24 小时制 HH:MM。custom 只放用户额外的输出要求。不能指定接口、凭据或调用工具。"];
   return docs
  }
  async function guide(){
@@ -169,13 +169,13 @@ const Studio=(()=>{
  function ask(question=''){
   proposal=null;planning=null;
   const choices=models();if(!choices.some(([v])=>v===planner))planner='local';
-  show('用户助手',`<section class="mi-intro"><b>你想让观潮做什么？</b><p>告诉我看哪个榜、保留什么、排除什么，以及什么时候处理。我会先复述方案，等你确认。</p></section>
-  <div class="mi-examples">${samplesAsk.map((s,i)=>btn('example',s,i)).join('')}</div>
+  show('观潮助手',`<div id="sunProfile"><img class="sunFace" src="/sun.png" alt="助手头像"><div><div class="buttons"><button type="button" class="btn" id="facePick">更换头像</button><button type="button" class="btn" id="faceReset">恢复小太阳</button></div><small id="faceNote" role="status">仅保存在此浏览器 · PNG、JPG、WebP</small><input hidden type="file" id="faceInput" accept="image/png,image/jpeg,image/webp"></div></div><section class="mi-intro"><b>你想让观潮做什么？</b><p>告诉我看哪个榜、保留什么、排除什么，以及什么时候处理。我会先复述方案，等你确认。</p></section>
+  <details><summary>试试这些例子</summary><div class="mi-examples">${samplesAsk.map((s,i)=>btn('example',s,i)).join('')}</div></details>
   ${question?`<div class="st-banner">${esc(question)}</div>`:''}
   <label>你的需求<textarea id="gc-request" class="field" maxlength="1200" rows="4" placeholder="比如，只总结 GitHub 上和图像分割相关的项目，排除教程。">${esc(requestText)}</textarea></label>
   <label>规划模型<select id="gc-planner">${choices.map(([v,n])=>opt(v,v==='local'?'本机规则 · 无需密钥，不调用 AI':n,planner)).join('')}</select></label>
   ${hint('规划和执行可使用不同模型。AI 只会收到你的描述、内置指南和规划提示词。请勿粘贴密钥或私人消息。')}
-  <div class="st-foot">${btn('guide','查看用户指南')}${btn('preparePlan','下一步 · 先拟方案','','primary')}</div>`,'assistant')
+  <div class="st-foot">${btn('guide','查看用户指南')}${btn('preparePlan','下一步 · 先拟方案','','primary')}</div>`,'assistant');window.paintSun()
  }
  const sourceNames={github:/github|开源项目/i,weibo:/微博/,zhihu:/知乎/,baidu:/百度/,bili:/哔哩哔哩|b站/i,douyin:/抖音/,cv:/arxiv|计算机视觉论文/i,toutiao:/头条/,v2ex:/v2ex/i,it:/it之家/i,un:/联合国新闻/,hn:/hacker\s*news/i};
  const listWords=s=>s?s.split(/[，,、]|和|以及|或者|或|\s+与\s+/).map(v=>v.trim()).filter(Boolean):[];
@@ -305,9 +305,9 @@ const Studio=(()=>{
  }
 
  function plugins(){
-  show('插件中心',`<div class="mi-short"><b>用户助手 · 先拟方案，确认后填表</b>${btn('assistant','打开助手')}${btn('guide','用户指南')}</div><div class="st-head"><div><b>指令插件</b><p>只读取你授权的材料。启用插件不会自动调用模型。</p></div>${btn('newPlugin','＋ 导入或创建')}</div>
+  show('插件中心',`<button type="button" class="btn" data-hub="extensions">扩展中心 · 导入社区插件</button><div class="mi-short"><b>可在首页右下角打开观潮助手</b>${btn('guide','用户指南')}</div><div class="st-head"><div><b>指令插件</b><p>只读取你授权的材料。启用插件不会自动调用模型。</p></div>${btn('newPlugin','＋ 导入或创建')}</div>
   <div class="st-grid">${allPlugins().map(([id,name,desc])=>`<section class="st-card"><div class="st-head"><b>${esc(name)}</b>${btn('toggle',conf.enabled.includes(id)?'已启用':'启用',id,conf.enabled.includes(id)?'on':'')}</div><p>${esc(desc)}</p><details><summary>查看指令与设置</summary><p>${esc(find(id)[3])}</p><label>默认模型<select data-model-for="${esc(id)}">${models().map(([v,n])=>opt(v,n,conf.defaults[id])).join('')}</select></label>${btn('exportPlugin','导出',id)}${id.startsWith('user-')?btn('uninstall','卸载',id):''}</details></section>`).join('')}</div>
-  <div class="st-foot">${btn('assistant','用户助手 · 用一句话创建任务')}${btn('models','管理模型和密钥')}</div>`,'plugins')
+  <div class="st-foot">${btn('models','管理模型和密钥')}</div>`,'plugins')
  }
  function create(){
   show('创建指令插件',`<p>导入 JSON 或直接填写。只接受文字指令，不加载脚本、工具或网址。</p><input type="file" accept=".json" id="st-import"><label>名称<input class="field" id="st-name" maxlength="24"></label><label>说明<input class="field" id="st-desc" maxlength="100"></label><label>指令<textarea class="field" id="st-inst" maxlength="1100" rows="5"></textarea></label><div class="bottom">${btn('plugins','返回')}${btn('install','安装并保持关闭','','primary')}</div>`)
@@ -326,7 +326,7 @@ const Studio=(()=>{
   pool=(t?[t]:task?fullPool():items).filter(eligible).map(v=>({...v}));
   chosen=new Set();
   const ids=[...new Set(pool.map(t=>t.s))];if(!ids.length)ids.push(...state.enabled);
-  const id=conf.enabled.includes(task?.plugin)?task.plugin:conf.enabled[0]||'';
+  const id=conf.enabled.includes(task?.plugin)?task.plugin:conf.enabled.find(k=>find(k))||'';
   options=task?{...task}:{plugin:id,model:conf.defaults[id]||'local',name:'',sources:ids.filter(s=>focusOne||!custom(s)),any:[],all:[],none:[],languages:[],top:50,hours:24,limit:20,gain:0,excerpt:false,metrics:false,custom:'',maxOut:defaultOut(conf.defaults[id]),lang:'中文',at:'08:00'};
   if(task&&task.plugin&&!conf.enabled.includes(task.plugin))throw Error('请先启用这个任务的插件。');
   if(task&&!models().some(([v])=>v===options.model))throw Error('任务模型尚未就绪，请在插件管理中检查配置。');
@@ -336,8 +336,8 @@ const Studio=(()=>{
   const o=options;
   const field=(id,label,v,type='text',attrs='')=>`<label>${label}<input class="field" name="${id}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
   const active=allPlugins().filter(t=>conf.enabled.includes(t[0]));
-  show('插件中心',`<div class="st-head"><div><b>${focusOne?'单条处理':'选择处理范围'}</b><p>${focusOne?'只会处理刚才打开的条目。':'从当前列表开始。切换范围会重新选择，屏蔽词仍然生效。'}</p></div>${focusOne?'':btn('all','改用全部原榜')}</div>
-  ${focusOne?'':`<div class="mi-short"><b>不知道怎么设置？</b>${btn('assistant','用一句话创建任务')}${btn('models','配置 API')}</div>`}
+  show('插件中心',`<button type="button" class="btn" data-hub="extensions">扩展中心 · 导入社区插件</button><div class="st-head"><div><b>${focusOne?'单条处理':'选择处理范围'}</b><p>${focusOne?'只会处理刚才打开的条目。':'从当前列表开始。切换范围会重新选择，屏蔽词仍然生效。'}</p></div>${focusOne?'':btn('all','改用全部原榜')}</div>
+  ${focusOne?'':`<div class="mi-short"><b>不知道怎么设置？</b>${btn('models','配置 API')}</div>`}
   <form id="st-form">
   <div class="st-grid"><label>处理方式<select name="plugin">${opt('','本地要点清单',o.plugin)}${active.map(([k,n])=>opt(k,n,o.plugin)).join('')}</select></label>
   <label>执行模型<select name="model">${models().map(([v,n])=>opt(v,n,o.model)).join('')}</select></label></div>
@@ -474,14 +474,14 @@ const Studio=(()=>{
   }finally{busy=false;el.disabled=false;el.textContent=label}
  }
  function tasks(){
-  show('插件中心',`<h3>手动任务 · 当前浏览器</h3>${hint('保存筛选规则，重开时使用最新原榜。手选条目仅按来源和标题匹配，失效后不会补选。')}
+  show('插件中心',`<button type="button" class="btn" data-hub="extensions">扩展中心 · 导入社区插件</button><h3>手动任务 · 当前浏览器</h3>${hint('保存筛选规则，重开时使用最新原榜。手选条目仅按来源和标题匹配，失效后不会补选。')}
   ${conf.tasks.map((t,i)=>`<section class="st-card"><div class="st-head"><b>${esc(t.name)}</b><div>${btn('openTask','打开',i)}${btn('dropTask','删除',i)}</div></div><p>${esc(t.sources.map(s=>state.boards[s]?.name||'来源已移除').join('、'))} · ${esc(t.model)} · ${t.pins?t.pins.length+' 条指定内容':'按规则匹配'}</p></section>`).join('')||hint('还没有任务。在新建任务中展开“保存为任务”。')}
   ${hosted()?'':`<h3>后台任务 · 服务端 ${esc(ctx.clock)}</h3>${ctx.jobs.map(j=>`<section class="st-card"><div class="st-head"><b>${esc(j.name)} · ${esc(j.at)}</b>${btn('cancelJob','停止并移除',j.id)}</div><p>${esc(j.status)} · ${esc(j.spec.model)}</p><details><summary>查看授权范围</summary><pre>${esc(JSON.stringify(j.spec,null,2))}</pre></details></section>`).join('')||hint('没有已授权的自动发送任务。')}`}`,'tasks')
  }
  let log=[];
  async function history(){
   log=[...conf.log,...(hosted()?[]:(await route('log',{})).rows)].sort((a,b)=>b.stamp-a.stamp);
-  show('插件中心',`<div class="st-head"><b>最近 ${log.length} 次处理</b>${btn('clearLog','清空记录与缓存')}</div>
+  show('插件中心',`<button type="button" class="btn" data-hub="extensions">扩展中心 · 导入社区插件</button><div class="st-head"><b>最近 ${log.length} 次处理</b>${btn('clearLog','清空记录与缓存')}</div>
   ${hint('浏览器保留最近 20 次本机结果。自备接口在本地服务保留最近 100 次结果，同一输入可在 24 小时内复用。')}
   ${log.map((l,i)=>`<div class="st-card"><div class="st-head"><b>${esc(l.name)}</b>${l.result?btn('readLog','查看',i):''}</div><p>${when(l.stamp,true)} · ${esc(l.model)} · ${l.size} 条 · ${esc(l.status)}${l.tokens?' · 预留 '+l.tokens+' tokens · $'+l.cost.toFixed(5):''}</p></div>`).join('')}`,'history')
  }
@@ -491,7 +491,7 @@ const Studio=(()=>{
  }
  function downloads(){
   show('部署到自己的设备',`<h3>在你的设备上独立采集</h3><p>偏好与历史保留在自己的设备，支持自定义网站、自备 AI 接口与后台定时任务。下方下载不含本站数据。</p>
-  <div class="st-grid">${['Windows','Docker'].map(v=>`<section class="st-card"><b>${v} 版</b><p>${v==='Windows'?'需 Python 3.10+，解压后运行 Start.cmd。':'适合常开设备，需 Docker Compose。'}</p><a class="btn" download href="/downloads/Guanchao-${v}-3.2.0-beta.zip">下载 ${v} 版</a></section>`).join('')}</div>`)
+  <div class="st-grid">${['Windows','Docker'].map(v=>`<section class="st-card"><b>${v} 版</b><p>${v==='Windows'?'需 Python 3.10+，解压后运行 Start.cmd。':'适合常开设备，需 Docker Compose。'}</p><a class="btn" download href="/downloads/Guanchao-${v}-3.3.0-beta.zip">下载 ${v} 版</a></section>`).join('')}</div>`)
  }
 
  document.addEventListener('input',e=>{
@@ -600,5 +600,5 @@ const Studio=(()=>{
   proposal=null;planning=null;requestText='';pending=null;
   const secret=$('#gc-model [name="secret"]');if(secret)secret.value=''
  });
- return {publicSettings,downloads,matches,project,toText,normalizePlan,localPlan};
+ return {disableExt:id=>{conf.enabled=conf.enabled.filter(k=>k!==id);persist()},publicSettings,downloads,matches,project,toText,normalizePlan,localPlan};
 })();

@@ -33,7 +33,7 @@ class Checks(unittest.TestCase):
         app.record('hn',rows,stamp=t)
         app.record('hn',None,'offline')
         self.assertEqual(len(app.history('hn','entry')),1)
-        self.assertEqual(app.state()['boards']['hn']['rows'],rows)
+        self.assertEqual(app.state()['boards']['hn']['rows'],[dict(rows[0],previousRank=1,delta=0)])
     def test_private(self):
         for address in ['https://127.0.0.1','https://localhost','file:///etc/hosts','https://a.com/a.zip']:
             with self.assertRaises(public_sites.Rejected):public_sites.normalize(address)
@@ -43,3 +43,26 @@ class Checks(unittest.TestCase):
         with self.assertRaises(ValueError):feed.clean_rows([dict(url='javascript:alert(1)')],'hn')
     def test_no_public_mode(self):
         self.assertNotIn('/api/feed',Path('server.py').read_text(encoding='utf8'))
+    def test_two_manual_same_second(self):
+        rows=[dict(title='A',rank=1),dict(title='B',rank=2)]
+        with patch('server.time.time',return_value=int(time.time())):
+            app.record('hn',rows)
+            app.record('hn',[dict(title='B',rank=1),dict(title='A',rank=2),dict(title='C',rank=3)])
+            board=app.state()['boards']['hn']
+            self.assertEqual(board['previousStamp'],board['stamp'])
+            self.assertEqual([t['delta'] for t in board['rows']],[1,-1,'new'])
+    def test_flat_same_minute(self):
+        rows=[dict(title='A',rank=1)]
+        app.record('hn',rows)
+        app.record('hn',rows)
+        self.assertEqual(app.state()['boards']['hn']['rows'][0]['delta'],0)
+    def test_failure_keeps_comparison(self):
+        app.record('hn',[dict(title='A',rank=4)])
+        app.record('hn',[dict(title='A',rank=2)])
+        app.record('hn',None,'error')
+        self.assertEqual(app.state()['boards']['hn']['rows'][0]['previousRank'],4)
+    def test_no_comparison_after_purge(self):
+        app.record('hn',[dict(title='A',rank=4)])
+        app.record('hn',[dict(title='A',rank=2)])
+        app.purge('all')
+        with app.db() as c:self.assertFalse(c.execute('select * from prior').fetchall())

@@ -1,0 +1,20 @@
+{
+  "api": 1,
+  "id": "gc.vision",
+  "version": "1.0.0",
+  "name": "视觉研究优先",
+  "type": "ranking",
+  "permissions": [
+    "public.read"
+  ],
+  "config": {
+    "terms": [
+      "视觉",
+      "segmentation",
+      "detection",
+      "vision",
+      "OpenCV"
+    ],
+    "weight": 45
+  }
+}

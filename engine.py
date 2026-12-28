@@ -26,6 +26,9 @@ def setup(c):
 def settings():
     path=ROOT/'models.json'
     conf=json.loads(path.read_text('utf-8-sig')) if path.exists() else {}
+    if store.WINDOWS:
+        for m in conf.get('models',[]):
+            m['url']=m.get('url','').replace('http://host.docker.internal:', 'http://127.0.0.1:')
     return store.effective(conf)
 def profiles(include_disabled=False):
     conf=settings()

@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "gc.peach",
+  "version": "1.0.0",
+  "name": "青瓷强调色",
+  "type": "theme",
+  "permissions": [
+    "theme.accent"
+  ],
+  "config": {
+    "accent": "#178477"
+  }
+}

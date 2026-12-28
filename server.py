@@ -1,6 +1,6 @@
 """Guanchao. Run with Python 3.10+; all dependencies are in the standard library."""
 import argparse
-import engine,feed
+import engine,feed,access,extensions
 import secrets
 from public_sites import inspect_site, Rejected
 from sources import Source,active_projects
@@ -18,10 +18,11 @@ import webbrowser
 from dataclasses import asdict
 from pathlib import Path
 
-from sources import SOURCES, download, item
+from sources import SOURCES, download, item, SourceError
 
 ROOT = Path(__file__).resolve().parent
 EDITION=(ROOT/'edition.txt').read_text('utf-8-sig').strip() if (ROOT/'edition.txt').exists() else 'windows'
+if os.name=='nt' and os.getenv('GC_CONTAINER')!='1':EDITION='windows'
 if EDITION not in ('docker','windows'): raise ValueError('Unknown edition')
 CONTAINER=EDITION=='docker' and os.getenv('GC_CONTAINER')=='1'
 DB=ROOT/'data'/'guanchao.sqlite3'
@@ -32,7 +33,7 @@ MAX_SITES = 12
 SITE_WORKERS = threading.BoundedSemaphore(2)
 LOCK = threading.RLock()
 CHANGE = threading.Event()
-STATIC = {'/guide.txt':('guide.txt','text/plain'),'/assistant-prompt.txt':('assistant-prompt.txt','text/plain'),'/plugins.js':('plugins.js','text/javascript'),'/criteria.js':('criteria.js','text/javascript'),'/':('index.html','text/html'),'/app.js':('app.js','text/javascript'),
+STATIC = {'/hub.js':('hub.js','text/javascript'),'/hub.css':('hub.css','text/css'),'/catalog.json':('catalog.json','application/json'),'/sun.png':('sun.png','image/png'),'/assistant.js':('assistant.js','text/javascript'),'/guide.txt':('guide.txt','text/plain'),'/assistant-prompt.txt':('assistant-prompt.txt','text/plain'),'/plugins.js':('plugins.js','text/javascript'),'/criteria.js':('criteria.js','text/javascript'),'/':('index.html','text/html'),'/app.js':('app.js','text/javascript'),
           '/style.css':('style.css','text/css'),'/coast.svg':('coast.svg','image/svg+xml'),
           '/mark.svg':('mark.svg','image/svg+xml')}
 
@@ -54,11 +55,13 @@ def setup():
         PRAGMA secure_delete=ON;
         CREATE TABLE IF NOT EXISTS github_pool (id INTEGER PRIMARY KEY, stamp INTEGER, entries TEXT);
         CREATE TABLE IF NOT EXISTS sites(id TEXT PRIMARY KEY,url TEXT UNIQUE,kind TEXT);
+        CREATE TABLE IF NOT EXISTS prior(source TEXT PRIMARY KEY, stamp INTEGER, entries TEXT);
         CREATE TABLE IF NOT EXISTS snapshots(source TEXT, stamp INTEGER, entries TEXT, PRIMARY KEY(source,stamp));
         CREATE TABLE IF NOT EXISTS status(source TEXT PRIMARY KEY, last INTEGER, error TEXT);
         CREATE TABLE IF NOT EXISTS intervals(source TEXT PRIMARY KEY,seconds INTEGER);
         CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, minutes INTEGER, enabled TEXT);
         """)
+        access.setup(c)
         engine.setup(c)
         c.execute('INSERT OR IGNORE INTO config VALUES(1,15,?)',(dump(list(SOURCES)),))
 
@@ -111,12 +114,23 @@ def purge(sid):
         c.execute('PRAGMA secure_delete=ON')
         if sid=='all':
             PENDING.clear()
-            for table in ('intervals','sites','snapshots','status','github_pool','journal','jobs'):c.execute('DELETE FROM '+table)
+            if not access.GATE.acquire(False):raise Rejected('请先等待账号操作结束。')
+            try:
+                for s, in list(c.execute('SELECT provider FROM bindings')):
+                    access.bind(c,s,dict(action='remove',confirmed=True))
+                c.execute('DELETE FROM access_config')
+            finally:access.GATE.release()
+            for table in ('prior','intervals','sites','snapshots','status','github_pool','journal','jobs'):c.execute('DELETE FROM '+table)
             c.execute('UPDATE config SET minutes=0,enabled=? WHERE id=1',(dump(list(SOURCES)),))
         else:
+            cfg=access.config(c)
+            cfg['sites'].pop(sid,None)
+            cfg['revision']+=1
+            c.execute('INSERT OR REPLACE INTO access_config VALUES(1,?)',(dump(cfg),))
             c.execute('DELETE FROM intervals WHERE source=?',(sid,))
             c.execute('DELETE FROM sites WHERE id=?',(sid,))
             c.execute('DELETE FROM status WHERE source=?',(sid,))
+            c.execute('DELETE FROM prior WHERE source=?',(sid,))
             c.execute('DELETE FROM snapshots WHERE source=?',(sid,))
             left=[v for v in config(c)['enabled'] if v!=sid]
             if not left:
@@ -151,11 +165,16 @@ def save_config(body):
     CHANGE.set()
 
 def record(src,entries,error='',stamp=None):
+    upstream=stamp is not None
     stamp=stamp or int(time.time())
     with db() as c:
         if entries:
             encoded=dump(entries)
             last=c.execute('SELECT stamp,entries FROM snapshots WHERE source=? ORDER BY stamp DESC LIMIT 1',(src,)).fetchone()
+            if last and upstream and stamp<last[0]:return
+            if last and stamp-last[0]<=7*86400 and not (upstream and stamp==last[0] and encoded==last[1]):
+                c.execute('INSERT OR REPLACE INTO prior VALUES(?,?,?)',(src,last[0],last[1]))
+            c.execute('DELETE FROM prior WHERE source=? AND stamp<?',(src,stamp-7*86400))
             if last and stamp>=last[0] and (encoded==last[1] or stamp//60==last[0]//60):
                 c.execute('DELETE FROM snapshots WHERE source=? AND stamp=?',(src,last[0]))
             c.execute('INSERT OR REPLACE INTO snapshots VALUES(?,?,?)',(src,stamp,encoded))
@@ -189,8 +208,12 @@ def collect(src):
             error=str(e)
         except urllib.error.HTTPError as e:
             error=f'来源返回 HTTP {e.code}'
-        except (OSError,urllib.error.URLError):
-            error='连接失败，请检查网络或代理'
+        except TimeoutError:
+            error='请求超时，请稍后重试'
+        except (OSError,urllib.error.URLError) as exc:
+            error='连接失败 · '+type(getattr(exc,'reason',exc)).__name__
+        except ValueError as exc:
+            error=str(exc) if isinstance(exc,SourceError) else '返回内容格式异常，未解析到有效榜单'
         except Exception:
             error='未读到榜单，来源可能已改版或需要登录'
         record(src,entries,error)
@@ -221,7 +244,9 @@ def start(ids=None):
         enabled=config(c)['enabled']
         if ids is None: ids=enabled
         if not set(ids)<=set(enabled): raise ValueError()
-        tasks=[s for s in dict.fromkeys(ids) if s not in ACTIVE]
+        cfg=access.config(c)
+        bad=access.invalid(c)
+        tasks=[s for s in dict.fromkeys(ids) if s not in ACTIVE and access.public_allowed(cfg,s,bad)]
         ACTIVE.update(tasks)
         remote=[s for s in tasks if s in SOURCES and feed.MODE!='independent']
         if remote:threading.Thread(target=sync_official,args=(remote,),daemon=True).start()
@@ -265,34 +290,44 @@ def state():
         active=list(ACTIVE)
     boards={}
     with db() as c:
-        cfg=config(c)
         c.execute('BEGIN')
+        cfg=config(c)
+        policy=access.config(c)
+        bad=access.invalid(c)
+        cfg['accessRevision']=policy['revision']
         pool=c.execute('SELECT stamp,entries FROM github_pool WHERE stamp>?',(int(time.time())-86400,)).fetchone()
+        if not access.public_allowed(policy,'github',bad):pool=None
         status={s:(stamp,err) for s,stamp,err in c.execute('SELECT * FROM status')}
         for s,source in catalog(c).items():
             last,error=status.get(s,(0,''))
+            if not access.public_allowed(policy,s,bad):
+                boards[s]=dict(**asdict(source),last=0,error='',stamp=0,rows=[],previousStamp=0,paused=True)
+                continue
             snapshots=c.execute('SELECT stamp,entries FROM snapshots WHERE source=? ORDER BY stamp DESC LIMIT 2',(s,)).fetchall()
             rows=[]
             stamp=0
+            previous=None
             if snapshots:
                 stamp,data=snapshots[0]
                 rows=json.loads(data)
-                if len(snapshots)>1:
-                    prev={t['title']:t['rank'] for t in json.loads(snapshots[1][1])}
+                previous=c.execute('SELECT stamp,entries FROM prior WHERE source=? AND stamp>=?',(s,int(time.time())-7*86400)).fetchone()
+                if previous is None and len(snapshots)>1 and snapshots[1][0]>=time.time()-7*86400:previous=snapshots[1]
+                if previous:
+                    prev={t['title']:t['rank'] for t in json.loads(previous[1])}
                     for t in rows:
+                        t['previousRank']=prev.get(t['title'])
                         t['delta']=prev[t['title']]-t['rank'] if t['title'] in prev else 'new'
-            boards[s]=dict(**asdict(source),last=last,error=error,stamp=stamp,rows=rows)
-    return dict(boards=boards,active=active,edition=EDITION,mode=feed.MODE,projects=json.loads(pool[1]) if pool else [],projectTime=pool[0] if pool else 0,**cfg)
+            boards[s]=dict(**asdict(source),access='fallback' if access.rule(policy,s)['mode']=='account' else 'anonymous',last=last,error=error,stamp=stamp,rows=rows,previousStamp=previous[0] if previous else 0)
+    return dict(boards=boards,active=active,version='3.3.0-beta',edition=EDITION,mode=feed.MODE,projects=json.loads(pool[1]) if pool else [],projectTime=pool[0] if pool else 0,**cfg)
 
 def history(src,title):
     with db() as c:
-        if src not in catalog(c):raise ValueError()
+        if src not in catalog(c) or not access.public_allowed(access.config(c),src,access.invalid(c)):raise ValueError()
         data=c.execute('SELECT stamp,entries FROM snapshots WHERE source=? AND stamp>? ORDER BY stamp',
                        (src,int(time.time())-7*86400))
         return [[stamp,t['rank'],t['heat']] for stamp,row in data for t in json.loads(row) if t['title']==title]
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    timeout=15
     timeout=20
     def log_message(self,*a): pass
 
@@ -327,10 +362,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         else:
             length=int(self.headers.get('Content-Length',0))
-            if self.headers.get_content_type()!='application/json' or not 0<length<=(96000 if u.path.startswith('/api/studio/') else 4096):
+            if self.headers.get_content_type()!='application/json' or not 0<length<=(120000 if u.path.startswith(('/api/studio/','/api/ext/','/api/access/')) else 8192):
                 return self.reply({},400)
             body=json.loads(self.rfile.read(length))
             if not isinstance(body,dict): raise ValueError()
+            if u.path.startswith('/api/access/'):return self.reply(access.route(u.path[12:],body,db,catalog,ACTIVE,LOCK,CHANGE))
+            if u.path.startswith('/api/ext/'):return self.reply(extensions.route(u.path[9:],body))
             if u.path=='/api/history':return self.reply(history(body['source'],body['title']))
             if u.path.startswith('/api/site/') or u.path=='/api/purge':
                 if self.headers.get('Origin')!='http://'+host or self.headers.get('X-Guanchao')!='local':
@@ -361,7 +398,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('--port',type=int,default=8768 if EDITION=='docker' else 8767)
+    parser.add_argument('--port',type=int,default=8768 if EDITION=='docker' else 8771)
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--offline',action='store_true',help='Skip automatic polling')
     args=parser.parse_args()
@@ -369,13 +406,13 @@ def main():
     try:
         server=http.server.ThreadingHTTPServer(('0.0.0.0' if CONTAINER else '127.0.0.1',args.port),Handler)
     except OSError:
-        print('Port busy. If Guanchao is running, open '+addr+' or choose another --port.')
+        print('Port busy: '+addr+' Close the previous Guanchao window first. No new service started.')
         return
     setup()
     if not args.offline:
         threading.Thread(target=engine.scheduler,args=(db,state),daemon=True).start()
         threading.Thread(target=schedule,daemon=True).start()
-    print('Guanchao | '+addr+' | Ctrl+C to stop',flush=True)
+    print('Guanchao 3.3.0-beta '+EDITION+' | '+addr+' | Ctrl+C to stop',flush=True)
     if not args.no_browser and not CONTAINER: webbrowser.open(addr)
     with server:
         try: server.serve_forever()

@@ -371,3 +371,23 @@ dialog:has(.studio){max-width:min(94%,780px);width:100%}
 .mi-budget{background:var(--tint);padding:13px!important;border-radius:12px}
 .studio input:read-only:not([type="checkbox"]){color:var(--muted)}
 @media(max-width:700px){.studio .st-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}.studio .st-tabs .btn{font-size:12px;padding:0 2px}.mi-three{grid-template-columns:1fr;gap:2px}.mi-short b{flex-basis:100%}.mi-plan dt,.mi-plan dd{padding:7px}.mi-intro{padding:12px}}
+
+#sunDock{position:fixed;right:24px;bottom:24px;width:74px;height:74px;z-index:18;filter:drop-shadow(0 6px 9px #5a391f35);transition:transform .2s;border-radius:50%}
+#sunDock:hover{transform:rotate(-7deg) scale(1.07)}
+.sunFace{width:100%;height:100%;object-fit:contain}
+.sunFace.portrait{border-radius:50%;border:3px solid var(--card);background:var(--card)}
+#sunProfile{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+#sunProfile .sunFace{width:62px;height:62px}
+#faceNote,.cmp small,.ranktrace{color:var(--muted);font-size:12px;display:block;margin-top:6px}
+dialog:has(#sunProfile){position:fixed;inset:auto 20px 20px auto;margin:0;width:min(430px,94vw);max-height:92dvh;border-radius:22px}
+dialog:has(#sunProfile)::backdrop{background:#0c28431a;backdrop-filter:none}
+dialog:has(#sunProfile) #panel{max-height:calc(92dvh - 64px);padding:14px 18px}
+#sunProfile+section.mi-intro{background:var(--tint);border-left:3px solid #ffb931}
+#sunProfile~details summary{cursor:pointer;color:var(--muted);padding:6px 0}
+.cmp{padding:15px 19px;margin-top:16px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
+.cmpbuttons{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}
+.cmpbuttons button{padding:6px 12px;background:var(--tint);border-radius:18px;font-size:13px}
+.cmpbuttons [aria-pressed=true]{background:var(--navy);color:white}
+.ranktrace{font-variant-numeric:tabular-nums}
+body{padding-bottom:90px}
+@media(max-width:600px){#sunDock{width:58px;height:58px;bottom:12px;right:12px}dialog:has(#sunProfile){right:3vw;bottom:12px}#sunProfile{gap:6px}#sunProfile .sunFace{width:46px;height:46px}}
