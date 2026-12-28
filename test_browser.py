@@ -43,7 +43,7 @@ class ChromeSmoke(unittest.TestCase):
                     def js(code):return call(session+'/execute/sync',{'script':code,'args':[]})
                     def click(selector):
                         for _ in range(60):
-                            if js('const b=document.querySelector('+json.dumps(selector)+');if(b && b.getClientRects().length){b.click();return true}return false'):return
+                            if js('const b=document.querySelector('+json.dumps(selector)+');if(b && !b.disabled && b.getClientRects().length){b.click();return true}return false'):return
                             time.sleep(.08)
                         self.fail(selector+' missing '+js('return document.body.innerText').strip()[:340])
                     click('[data-page=mine]')
@@ -66,9 +66,11 @@ class ChromeSmoke(unittest.TestCase):
                     click('[data-work=refresh]')
                     click('[data-work=edit]')
                     click('[data-work=detect]')
+                    click('#w-private')
+                    js("const s=document.querySelector('#w-private');s.value='no';s.dispatchEvent(new Event('input',{bubbles:true}))")
                     click('[data-work=preview]')
                     click('[data-work=save]')
-                    click('[data-work=items]')
+                    click('[data-work=export]')
                     click('#panel [data-work=list]')
                     click('[data-work=edit]')
                     click('[data-do=close]')

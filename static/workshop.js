@@ -122,11 +122,12 @@ const Workshop=(()=>{
  document.addEventListener('input',e=>{if(e.target.closest('.workshop')){invalidate();if(e.target.id==='w-private')privacy()}});
  document.addEventListener('click',async e=>{
    const b=e.target.closest('[data-work]');if(!b||b.disabled)return;
-   b.disabled=true;
+   const controls=[b,...document.querySelectorAll('.workshop :enabled:is(button,input,select)')];
+   controls.forEach(el=>el.disabled=true);
    if($('#w-error'))$('#w-error').textContent='';
    try{await act(b.dataset.work,b.dataset.key)}
    catch(err){const el=$('#w-error');if(el){el.textContent=err.message;el.scrollIntoView({block:'nearest'})}else toast(err.message)}
-   finally{b.disabled=false}
+   finally{controls.forEach(el=>el.disabled=false)}
  });
  return {importRule:c=>start(c)}
 })();
