@@ -66,20 +66,78 @@ const Studio=(()=>{
   const picker=(id,name)=>`<label>${esc(name)}<select data-model-for="${esc(id)}">${choices.map(([v,n])=>opt(v,id==='assistant'&&v==='local'?'本机规则 · 不调用 AI':n,conf.defaults[id])).join('')}</select></label>`;
   return `<h3>分配默认模型</h3>${hint('每个插件独立选择，多个插件可以共用一个模型。仅影响新任务，已有授权保持原样。')}<div class="st-grid">${picker('assistant','用户助手 · 规划模型')}${allPlugins().map(([id,n])=>picker(id,n)).join('')}</div>`
  }
+ // Keep the latest check per configuration for this page only.
+ const checks=new Map();
+ function connectionMarkup(m){
+   const r=checks.get(m.id);
+   const valid=r?.tag===m.tag;
+   const state=valid?r.state:'idle';
+   const label=valid?r.label:'尚未测试';
+   const time=valid&&r.at?' · '+r.at:'';
+   const detail=valid?r.detail:'';
+   return `<div class="connection-state" data-status="${state}"><strong>${esc(label)}</strong><small>${esc(time)}</small>${detail?'<div>'+esc(detail)+'</div>':''}</div>`
+ }
+ function updateConnection(m,state,label,detail=''){
+   const pending=state==='pending';
+   checks.set(m.id,{tag:m.tag,state,label,detail,at:pending?'':new Date().toLocaleTimeString('zh-CN',{hour12:false})});
+   const node=document.getElementById('check-'+m.id);
+   if(!node||node.dataset.tag!==m.tag)return;
+   node.innerHTML=connectionMarkup(m);
+   const button=node.closest('.st-card').querySelector('[data-studio=modelTest]');
+   button.disabled=pending;
+   button.textContent=pending?'测试中…':'测试连接';
+   if(dialog.open)node.scrollIntoView({block:'nearest'})
+ }
+ async function testModel(m){
+   if(!m)throw Error('请重新打开模型管理。');
+   const stop=reason=>updateConnection(m,'skip','未发送测试',reason);
+   if(checks.get(m.id)?.state==='pending')return;
+   if(m.blocked)return stop('云端 API 已关闭。请在上方勾选「允许调用云端 API」并保存，再测试。');
+   if(!m.ready)return stop('缺少密钥。请编辑模型补充密钥，或检查环境变量和挂载文件。');
+   if(busy)return stop('其他任务正在运行，请稍后重试。');
+   const target=m.local?'本地模型':'云端模型（可能计费）';
+   if(!confirm('测试'+target+' · '+m.model+'\n'+m.url+'\n将发送一条简短测试消息，最多输出 128 tokens，占用本地每日额度。'))return stop('已取消本次测试。');
+   busy=true;
+   const start=performance.now();
+   updateConnection(m,'pending','正在测试连接…','等待模型回复');
+   try{
+     const result=await route('model-test',{model:m.id,tag:m.tag,confirmed:true});
+     if(result.ok!==true)throw Error('没有收到有效的测试结果，请核对服务版本。');
+     const elapsed=Math.round(performance.now()-start);
+     updateConnection(m,'ok','连接成功',elapsed+' ms · '+(result.matched?'模型已回复 OK。':'已收到有效回复，但内容与要求的 OK 不完全一致。'))
+   }catch(e){
+     const msg=e.message||'无法读取测试结果，请检查观潮服务。';
+     if(/未发送|未就绪|另一个任务/.test(msg))stop(msg);
+     else updateConnection(m,'bad','连接测试失败',msg)
+   }finally{
+     busy=false;
+     // Refresh usage without redrawing the form or losing its scroll position.
+     try{
+       const {usage,policy}=await api('studio');
+       const meter=$('#gc-meter');
+       if(meter)meter.textContent=usageText(usage,policy)
+     }catch{}
+   }
+ }
+ function usageText(u,p){
+   return '今日已用 '+u[0]+' / '+p.calls+' 次，'+u[1]+' / '+p.tokens+' tokens，预留 $'+u[2].toFixed(4)+' / $'+p.cost
+ }
  function management(){
+  for(const [id,r] of checks)if(!ctx.models.some(m=>m.id===id&&m.tag===r.tag))checks.delete(id);
   const p=ctx.policy,u=ctx.usage;
   let content='';
   if(hosted())content=hint('此版本不接收私人密钥。可以在设备上使用本机规则和已就绪的浏览器 AI。添加 API 地址、密钥及定时任务请使用 Windows 或 Docker 版。')+(preview?'':btn('downloads','下载自托管版'));
   else if(!p)content=hint(ctx.error||'服务暂不可用。请核对当前版本。');
-  else content=`<div class="st-head"><div><b>我的模型</b><p>今日已用 ${u[0]} / ${p.calls} 次，${u[1]} / ${p.tokens} tokens，预留 $${u[2].toFixed(4)} / $${p.cost}</p></div>${btn('modelEdit','＋ 添加模型 / API','','primary')}</div>
+  else content=`<div class="st-head"><div><b>我的模型</b><p id="gc-meter">${usageText(u,p)}</p></div>${btn('modelEdit','＋ 添加模型 / API','','primary')}</div>
   <details class="mi-budget" open><summary>云端 API 与每日限额</summary>
   <p>开启后可选择已配置的第三方模型。所选材料或助手对话将发往服务商，可能收费。请勿发送隐私信息。未填写单价时，预算无法准确估计。</p>
   <form id="gc-policy"><label class="mi-line"><input name="cloud" type="checkbox"${check(!p.localOnly)}>允许调用云端 API（勾选后保存）</label>
   <div class="mi-three">${modelField('dailyCalls','次数',p.calls,'type="number" min="0" max="100000" required')}${modelField('dailyTokens','预估 token',p.tokens,'type="number" min="0" max="1000000000" required')}${modelField('dailyBudget','预算（美元）',p.cost,'type="number" min="0" max="100000" step="any" required')}</div>${btn('policySave','保存访问范围与限额')}</form></details>
-  ${ctx.models.map(m=>`<section class="st-card"><div class="st-head"><b>${esc(m.name||m.id)} · ${esc(m.model)}</b><small>${m.blocked?'请在上方开启云端 API 并保存':!m.ready?'缺少密钥':m.local?'本机配置':'云端配置'}</small></div>
+  ${ctx.models.map(m=>`<section class="st-card"><div class="st-head"><b>${esc(m.name||m.id)} · ${esc(m.model)}</b><small>${m.local?'本地':'云端'} · ${m.blocked?'请在上方开启云端 API 并保存':!m.ready?'缺少密钥':'已配置'}</small></div>
   <p>${esc(m.url)}<br>${esc(m.id)} · ${esc(m.format)} · ${esc(({none:'无密钥',env:'环境变量',file:'挂载的密钥文件',vault:ctx.vault?'Windows 凭据管理器':'进程内存'})[m.auth])} · 上限 ${m.maxOut||4096} tokens</p>
-  <div class="buttons">${btn('modelEdit','编辑',m.id)}${m.ready?btn('modelTest','测试连接',m.id):''}${m.ready&&m.format==='chat'?btn('modelList','获取模型列表',m.id):''}${btn('modelRemove','删除',m.id)}</div></section>`).join('')}
-  ${hint('配置就绪不代表已连接。连接测试会发送一条简短的测试消息，可能计费。') }`;
+  <div role="status" aria-live="polite" aria-atomic="true" id="check-${esc(m.id)}" data-tag="${esc(m.tag)}">${connectionMarkup(m)}</div>
+  <div class="buttons"><button class="btn primary" type="button" data-studio="modelTest" data-id="${esc(m.id)}" ${checks.get(m.id)?.state==='pending'?'disabled':''}>${checks.get(m.id)?.state==='pending'?'测试中…':'测试连接'}</button>${btn('modelEdit','编辑',m.id)}${m.ready&&m.format==='chat'?btn('modelList','获取模型列表',m.id):''}${btn('modelRemove','删除',m.id)}</div></section>`).join('')}
+  ${hint('每次确认测试都会发送新请求。结果仅代表该次测试，刷新本页或修改模型配置后需重新测试。') }`;
   show('AI 模型管理',content+routes(),'models')
  }
  const providerPresets={
@@ -106,22 +164,24 @@ const Studio=(()=>{
    ${hint(ctx.vault?'新输入的密钥存放在当前 Windows 用户的凭据管理器。':'新输入的密钥仅留在服务进程内存，重启需重新输入。长期使用请配置环境变量或挂载文件。')}
    <div class="mi-three">${modelField('maxOut','最大输出 token',m.maxOut||4096,'type="number" min="128" max="4096" required')}${modelField('inputPrice','输入 $ / 百万 token',m.inputPrice??0,price)}${modelField('outputPrice','输出 $ / 百万 token',m.outputPrice??0,price)}</div>
    ${hint('价格填 0 将不计入费用限制，调用次数和 token 上限仍生效。请核对模型费率。只将密钥交给可信的接口。')}
-   <div class="st-foot">${btn('models','取消')}${btn('modelSave','保存模型',id,'primary')}</div></form>`)
+   <div class="st-foot">${btn('models','取消')}${btn('modelSave','保存模型',id)+btn('modelSaveTest','保存并测试连接',id,'primary')}</div></form>`)
  }
  function formData(selector){
   const form=$(selector);if(!form.reportValidity())throw Error('请检查必填项和取值范围。');
   return new FormData(form)
  }
  async function configure(a,id,el){
-  if(hosted()||busy)return;
+  if(hosted())return;
   const m=ctx.models.find(x=>x.id===id),revision=m?.revision||'';
+  if(a==='modelTest')return testModel(m);
+  if(busy)return toast('请等待当前操作完成。');
   let ep,payload,note;
   if(a==='policySave'){
    const f=formData('#gc-policy');
    payload={localOnly:!f.has('cloud'),dailyCalls:+f.get('dailyCalls'),dailyTokens:+f.get('dailyTokens'),dailyBudget:+f.get('dailyBudget')};
    if(!payload.localOnly&&ctx.policy.localOnly&&!confirm('确认开启云端 API？所选内容将发送给服务商，可能产生费用。此前暂停的云端定时任务也可能恢复。'))return;
    ep='model-limits';note='已更新权限与额度'
-  }else if(a==='modelSave'){
+  }else if(a==='modelSave'||a==='modelSaveTest'){
    const f=formData('#gc-model');
    payload={revision,clearKey:f.has('clearKey')};
    for(const k of ['id','name','model','url','format','secret'])payload[k]=String(f.get(k)||'').trim();
@@ -138,8 +198,8 @@ const Studio=(()=>{
     if(!confirm('删除模型 '+(m.name||id)+' 及其本机保存的密钥绑定？外部密钥文件和环境变量保持原样。'))return;
     ep='model-remove';note='已移除模型'
    }else{
-    if(!confirm((a==='modelTest'?'发送一条测试消息，最多输出 128 tokens，可能计费。':'向该服务请求模型列表。')+'\n'+m.url))return;
-    ep=a==='modelTest'?'model-test':'model-list';note='模型已返回有效响应'
+    if(!confirm('向该服务请求模型列表。'+'\n'+m.url))return;
+    ep='model-list'
    }
   }
   busy=true;el.disabled=true;
@@ -151,31 +211,24 @@ const Studio=(()=>{
    }
    if(!el.isConnected||!dialog.open)return;
    if(ep==='model-list'){editModel(id,result.ids);return}
-   if(ep==='model-test'){
-     const name=m.name||m.model;
-     await load();management();
-     testResult(name+' · '+(result.matched?'连接成功，模型已按要求回复 OK。':'连接成功，模型返回了内容，但未按要求只回复 OK。请核对模型的指令遵循能力。'),!result.matched);return
-   }
-   await load();management();toast(note)
-  }catch(e){
-   if(ep!=='model-test'||!el.isConnected)throw e;
-   testResult((m.name||m.model)+' · 测试未通过。'+e.message,true)
+   await load();management();
+   if(a!=='modelSaveTest')toast(note)
   }finally{busy=false;el.disabled=false}
- }
- function testResult(text,bad){
-   $('#gc-test-result')?.remove();
-   const node=document.createElement('div');node.id='gc-test-result';node.className='gc-status'+(bad?' bad':'');
-   node.setAttribute('role','status');node.textContent=text;$('#panel .studio').prepend(node);$('#panel').scrollTop=0
+  if(a==='modelSaveTest'&&dialog.open){
+    const saved=ctx.models.find(x=>x.id===payload.id);
+    if(!saved)throw Error('已保存但未能重新读取配置，请重新打开模型管理。');
+    return testModel(saved)
+  }
  }
  // The planner can produce an inert task draft only. It never controls network targets.
  let docs,proposalTime='',proposal=null,requestText='',planner='local',planning=null;
  async function guideFiles(){
-  if(!docs)docs=["观潮 3.4.1-beta 用户指南\n\n3.4.1 · 管理分榜和助手对话\n在「平台分榜」拖动栏目，或点「管理栏目」上移、下移、置顶、移除或恢复。「固定栏」让栏目随滚动保留在顶部。移除只改变当前浏览器布局，要停止采集请关闭对应来源。\n点右下角小太阳。先输入“最多 5 条，做摘要”，再回复“微博”，助手会结合两次输入。关闭浮窗后可以继续，刷新网页、放弃方案、确认填入或开始新对话会清空当前对话。规划请求会显示实际发送内容，包含此前追问。AI 对话超过 1200 字请新开对话。\n「本机偏好」默认关闭。开启后只在当前浏览器统计内置平台分榜的点击次数。可以查看、清空，关闭即删除。要给模型参考，请单独勾选“本次规划附带平台偏好”并核对发送内容。已发给模型的内容无法通过清空本地记录撤回。\n模型管理中点击「测试连接」会发出一条短消息。成功说明接口有有效回复。若消息显示未发送，请核对本地每日次数、预估 token 和预算。未填写模型价格时，费用估算可能为零，仍可能被服务商收费。\n\n一、先做一个任务\n打开「主界面右下角的观潮助手」，试着说“每天晚上八点，只看 GitHub 今日新增至少 100 星的 Python 项目，排除教程，最多 5 条，用中文说明用途”。先看助手复述的目标、条件、模型和时间，再决定返回修改或确认填入。没有明确来源时请补充来源，不会默认扩大到全部平台。\n\n二、哪些动作需要确认\n输入与修改需求不会自动调用模型。选择“本机规则”时只在浏览器解析常用说法，不调用 AI。选择 AI 时，先核对接口和输入，再请求方案。模型会收到规划指令、当前对话和你本次主动附带的偏好统计，不会附带榜单内容、收藏、历史任务、个人站点或密钥。请勿在文字里写入秘密。规划请求也可能计费。\n“确认并填入”仅打开一份可编辑的草稿，不会直接保存任务、开通定时、运行摘要或更改已有任务。若目标插件尚未启用，按钮会写明“确认启用插件并填入”，点下后会同时启用该插件。保存手动任务和授权定时任务是两件事。处理当次材料时，核对实际条目后还要确认发送。取消或关闭方案即可放弃草稿。\n\n三、模型与插件\nWindows 和 Docker 版打开「模型管理」。先设置只允许本机还是允许云端，以及每日调用、预估 token 和费用上限。添加模型时写清名称、唯一标识、完整请求地址、模型 ID 和接口格式。兼容接口通常使用以 /v1/chat/completions 结束的地址。自定义中转会收到发往它的密钥和材料，只用你信任的地址。Gemini 接口需将模型名写入完整地址。密钥写在专用输入框，不放进网址。保存后可点“测试”发送一条简短测试请求，可能收费。模型列表仅在兼容服务提供对应接口时可用，失败可手填。\n每个插件可分别指定默认模型，一个模型可绑定多个插件。用户助手使用规划模型，真正的摘要、翻译等使用任务所选的执行模型。一个任务使用一个处理插件，创建多个任务可以配合使用。切换默认模型不会改写已授权任务。修改接口或更换凭据后，旧的定时授权需要重新核对。\n在线版和离线预览不接收服务商密钥。可以使用本机规则，或在浏览器提供了可用模型时用浏览器 AI。没有 AI 时仍可整理清单、导出材料，不会把规则结果标成 AI 摘要。\n\n四、范围与条件\n可选内置来源包括微博、知乎、百度、抖音、哔哩哔哩、GitHub、GitLab、今日头条、IT之家、V2EX、arXiv 计算机视觉、联合国新闻和 Hacker News。可按单个或多个来源、最近 1 至 168 小时、各榜前 1 至 50 名、总计 1 至 50 条选择。时间是采集时间。任一关键词满足一个即可，全部关键词必须同时满足，排除词优先。GitHub 支持编程语言、今日新增星标下限。翻译、摘要、论文解读、相似事件、项目导读、价值评估、排名观察、每日简报、材料精读均可用。\n默认只发送来源、名次和标题。简介、星标与变化指标需明确勾选。原文精读只处理已有简介或你在单条页面粘贴的片段，不自动下载正文。手动模式可逐条勾选。定时模式只支持内置来源的最新原榜，每天一次，使用服务端时钟，不继承当前页面的搜索或手选条目。服务停止时不能执行。进入「我的任务」可以查看和停止后台任务。\n\n五、排查问题\n没有匹配内容时，先检查来源是否更新，再检查筛选条件。模型不可用时，核对地址、模型名、密钥和云端 API 开关。连接测试只检查模型是否回应，不会读取新闻。浏览器清单与手动任务保存在当前浏览器，后台结果保存在本机服务数据库。清空记录不退还当日额度，也不删除模型配置。删除模型请在模型管理中单独操作。\n\n六、个人凭证与访问模式\n只看公共热榜或按兴趣排序，无需绑定账号。观潮 3.4 自部署版支持 GitHub 和 GitLab.com 的个人访问令牌（PAT）。B 站、知乎等平台暂未接入账号授权。授权 ChatGPT 访问 GitHub 不会自动授权观潮。\n建议先保留全局「匿名访问」，只把需要的站点改为「混合访问」。这样公共榜照常匿名刷新，账号栏目由你手动读取。选「账号授权访问」时，常规匿名采集会暂停，未接入的平台也会暂停。要在凭证缺失或失效时继续看公共榜，需单独勾选匿名回退。\n只在自己运行的观潮「管理凭证」里填写令牌。不要把密码、Cookie 或令牌发给助手、插件作者或客服，也不要放入截图、网址和配置分享文件。\n\n七、GitHub：以读取我的星标为例\n1. 打开 https://github.com/settings/personal-access-tokens ，选择 Fine-grained tokens → Generate new token。\n2. Token name 可填 Guanchao，Expiration 初次试用建议 30 天。Resource owner 选择自己的账号，Repository access 先选 Public repositories。\n3. 在 Permissions 的账号权限中，为「我的星标」选择 Starring → Read-only。需要「我的订阅」时再加 Watching → Read-only。无需授予写入或管理权限。\n4. 点 Generate token，复制令牌，按第九节绑定。只测试星标时，建议先在 GitHub 给一个公开项目点 Star，方便稍后核对结果。\n\n八、GitLab.com：读取星标或参与的项目\n1. 登录 GitLab.com，打开头像 → Edit profile → Access → Personal access tokens。也可从观潮对应平台的「平台令牌设置」进入。\n2. 若页面区分令牌类型，在 Generate token 菜单选择 Legacy token。填写名称和短期有效期，勾选 read_api。此权限可读取账号有权访问的多类 API 数据，范围可能超过观潮所用栏目。请勿选择包含写权限的 api。\n3. 创建并复制令牌。按下一节绑定 GitLab，选择「我的星标」或「我参与的项目」。\n\n九、绑定、选择栏目并验证\n1. 打开「我的信息流 → 身份与访问 → 管理凭证」。进入凭证页会丢弃未保存的访问设置，建议先绑定再选栏目。\n2. 找到对应平台，粘贴令牌，点「绑定令牌」并确认。看到「已绑定，待读取」只表示本地已保存，还没有向平台验证。\n3. 点「返回访问设置」，把该平台改为「混合访问」，保留「公共内容」，勾选「我的星标」，点「保存访问设置」。\n4. 回到「我的信息流」，点「读取账号内容」。核对平台和栏目后再确认。切到「账号内容」核对项目名，或回到「身份与访问」查看「已读取」。每个栏目最多读取 30 条，普通刷新不会更新账号内容。\n5. 若显示 0 条且没有报错，先清空搜索并检查屏蔽词，再确认该账号确有星标、令牌可访问对应项目。401 通常表示令牌无效或已过期，可重新生成并点「替换绑定」。403 时检查只读权限、组织限制和平台频率限制，先不要扩大权限。\n\n十、保存位置与撤销\nWindows 使用当前用户的凭据管理器。Docker 手填令牌仅保存在服务进程内存，重启后需重新绑定。使用只读挂载时，请参照随包 README.md 配置，再点「使用挂载」。\n账号结果只留在当前页面内存，不进入公共榜、AI 任务或扩展。「清空本次」会清除本页的账号和扩展结果，仍保留绑定。\n要停止使用，进入「管理凭证 → 解除绑定」，再去对应平台的令牌设置中删除或撤销该令牌。Docker 用户另行移除挂载文件。若令牌泄露，立即在平台端撤销，再创建新令牌。\n\n采集工坊 · 从网页创建订阅\n首页或「我的信息流」打开采集工坊。首次可选「试用离线示例」，标题包含填“潮汐”，预览应只剩 1 条。修改条件后重新预览。示例不访问网络。\n新建规则时输入最终 HTTPS 列表、RSS、Atom 或以 .json 结尾的公开文件地址。只解析静态内容，不运行网站脚本。账号及混合模式仅对 github.com 和 gitlab.com 提供平台设置入口，按已适配的栏目读取，不能携带凭证访问任意 URL。其他网站只支持匿名。请遵守来源的使用和访问限制。\n选择区域，依据示例值核对标题和链接，作者、时间、热度可选。标题筛选词用逗号隔开，排除优先。每个区域最多抽取前 150 条候选，保存最多 50 条。预览在 5 分钟内有效，频繁检测会淘汰旧预览。保存后在工坊查看。真实来源手动刷新至少间隔 15 秒，定时更新要求服务运行。失败保留上次成功结果。\n私人规则禁止导出和 AI。公开规则不会自动发布，允许 AI 后还需核对标题、接口及费用。每个实例共用本机数据库，私人标记不隔离同机使用者。请勿使用带秘密的路径。\n要分享，先将规则设为公开并保存。导出时核对域名、区域和字段名，具体路径、名称、筛选词、结果和 AI 权限不会导出。接收者打开「扩展中心」，选择 JSON，核对权限后安装并启用，点「在工坊打开」，补全目标地址，重新检测并保存。已保存的规则独立运行，可在工坊删除或改成仅手动。\n", "你是观潮任务助手。结合本次对话，用户的最新补充优先。助手追问不代表用户要求。偏好仅供参考，不能擅自添加来源。只负责把需求写成可核对的草案。禁止执行、保存、启用、删除、索要密钥或承诺已执行。信息不足、来源不明或功能不支持时只返回 {\"question\":\"一句澄清问题\"}。否则只返回一个 JSON 对象。goal 用通俗中文概括目的，禁止编造处理结果。只选择用户要求的来源，不扩大权限。用户说不要某个来源时不要把它加入 sources。只在用户明确要求时使用定时、简介或指标。\n格式 {\"goal\":\"目的\",\"name\":\"任务名\",\"plugin\":\"digest\",\"sources\":[\"github\"],\"any\":[],\"all\":[],\"none\":[],\"languages\":[],\"gain\":0,\"hours\":24,\"top\":50,\"limit\":10,\"at\":\"\",\"lang\":\"中文\",\"excerpt\":false,\"metrics\":false,\"custom\":\"\"}\nplugin 可选 digest摘要、translate翻译、code项目、paper论文、merge相似、value评分、trend排名、daily简报、read精读。来源标识 weibo、zhihu、baidu、douyin、bili、github、toutiao、it、v2ex、cv、un、hn 分别为微博、知乎、百度、抖音、哔哩哔哩、GitHub、今日头条、IT之家、V2EX、arXiv、联合国新闻、Hacker News。any、all、none 是任一词、必含词、排除词。languages 是编程语言。gain 是 GitHub 今日新增星标下限。at 手动留空，每日用 24 小时制 HH:MM。custom 只放用户额外的输出要求。不能指定接口、凭据或调用工具。"];
+  if(!docs)docs=["观潮 3.4.2-beta 用户指南\n\n3.4.2 · 测试模型连接\n打开「插件中心 → 模型管理」。本地和云端模型都保留「测试连接」，添加或编辑时也可以「保存并测试连接」。确认后会发送一次简短请求，可能产生费用。每次重测都会重新请求，不使用缓存。\n查看对应卡片的状态、时间和耗时。显示「连接成功」表示本次收到了有效回复，不保证服务持续在线。「未发送测试」请按提示检查授权、密钥或本地额度。「连接测试失败」请查看具体原因。结果仅在本页保留，刷新页面或修改模型配置后需重新测试。\n\n3.4.1 · 管理分榜和助手对话\n在「平台分榜」拖动栏目，或点「管理栏目」上移、下移、置顶、移除或恢复。「固定栏」让栏目随滚动保留在顶部。移除只改变当前浏览器布局，要停止采集请关闭对应来源。\n点右下角小太阳。先输入“最多 5 条，做摘要”，再回复“微博”，助手会结合两次输入。关闭浮窗后可以继续，刷新网页、放弃方案、确认填入或开始新对话会清空当前对话。规划请求会显示实际发送内容，包含此前追问。AI 对话超过 1200 字请新开对话。\n「本机偏好」默认关闭。开启后只在当前浏览器统计内置平台分榜的点击次数。可以查看、清空，关闭即删除。要给模型参考，请单独勾选“本次规划附带平台偏好”并核对发送内容。已发给模型的内容无法通过清空本地记录撤回。\n模型管理中点击「测试连接」会发出一条短消息。成功说明接口有有效回复。若消息显示未发送，请核对本地每日次数、预估 token 和预算。未填写模型价格时，费用估算可能为零，仍可能被服务商收费。\n\n一、先做一个任务\n打开「主界面右下角的观潮助手」，试着说“每天晚上八点，只看 GitHub 今日新增至少 100 星的 Python 项目，排除教程，最多 5 条，用中文说明用途”。先看助手复述的目标、条件、模型和时间，再决定返回修改或确认填入。没有明确来源时请补充来源，不会默认扩大到全部平台。\n\n二、哪些动作需要确认\n输入与修改需求不会自动调用模型。选择“本机规则”时只在浏览器解析常用说法，不调用 AI。选择 AI 时，先核对接口和输入，再请求方案。模型会收到规划指令、当前对话和你本次主动附带的偏好统计，不会附带榜单内容、收藏、历史任务、个人站点或密钥。请勿在文字里写入秘密。规划请求也可能计费。\n“确认并填入”仅打开一份可编辑的草稿，不会直接保存任务、开通定时、运行摘要或更改已有任务。若目标插件尚未启用，按钮会写明“确认启用插件并填入”，点下后会同时启用该插件。保存手动任务和授权定时任务是两件事。处理当次材料时，核对实际条目后还要确认发送。取消或关闭方案即可放弃草稿。\n\n三、模型与插件\nWindows 和 Docker 版打开「模型管理」。先设置只允许本机还是允许云端，以及每日调用、预估 token 和费用上限。添加模型时写清名称、唯一标识、完整请求地址、模型 ID 和接口格式。兼容接口通常使用以 /v1/chat/completions 结束的地址。自定义中转会收到发往它的密钥和材料，只用你信任的地址。Gemini 接口需将模型名写入完整地址。密钥写在专用输入框，不放进网址。保存后可点“测试”发送一条简短测试请求，可能收费。模型列表仅在兼容服务提供对应接口时可用，失败可手填。\n每个插件可分别指定默认模型，一个模型可绑定多个插件。用户助手使用规划模型，真正的摘要、翻译等使用任务所选的执行模型。一个任务使用一个处理插件，创建多个任务可以配合使用。切换默认模型不会改写已授权任务。修改接口或更换凭据后，旧的定时授权需要重新核对。\n在线版和离线预览不接收服务商密钥。可以使用本机规则，或在浏览器提供了可用模型时用浏览器 AI。没有 AI 时仍可整理清单、导出材料，不会把规则结果标成 AI 摘要。\n\n四、范围与条件\n可选内置来源包括微博、知乎、百度、抖音、哔哩哔哩、GitHub、GitLab、今日头条、IT之家、V2EX、arXiv 计算机视觉、联合国新闻和 Hacker News。可按单个或多个来源、最近 1 至 168 小时、各榜前 1 至 50 名、总计 1 至 50 条选择。时间是采集时间。任一关键词满足一个即可，全部关键词必须同时满足，排除词优先。GitHub 支持编程语言、今日新增星标下限。翻译、摘要、论文解读、相似事件、项目导读、价值评估、排名观察、每日简报、材料精读均可用。\n默认只发送来源、名次和标题。简介、星标与变化指标需明确勾选。原文精读只处理已有简介或你在单条页面粘贴的片段，不自动下载正文。手动模式可逐条勾选。定时模式只支持内置来源的最新原榜，每天一次，使用服务端时钟，不继承当前页面的搜索或手选条目。服务停止时不能执行。进入「我的任务」可以查看和停止后台任务。\n\n五、排查问题\n没有匹配内容时，先检查来源是否更新，再检查筛选条件。模型不可用时，核对地址、模型名、密钥和云端 API 开关。连接测试只检查模型是否回应，不会读取新闻。浏览器清单与手动任务保存在当前浏览器，后台结果保存在本机服务数据库。清空记录不退还当日额度，也不删除模型配置。删除模型请在模型管理中单独操作。\n\n六、个人凭证与访问模式\n只看公共热榜或按兴趣排序，无需绑定账号。观潮 3.4 自部署版支持 GitHub 和 GitLab.com 的个人访问令牌（PAT）。B 站、知乎等平台暂未接入账号授权。授权 ChatGPT 访问 GitHub 不会自动授权观潮。\n建议先保留全局「匿名访问」，只把需要的站点改为「混合访问」。这样公共榜照常匿名刷新，账号栏目由你手动读取。选「账号授权访问」时，常规匿名采集会暂停，未接入的平台也会暂停。要在凭证缺失或失效时继续看公共榜，需单独勾选匿名回退。\n只在自己运行的观潮「管理凭证」里填写令牌。不要把密码、Cookie 或令牌发给助手、插件作者或客服，也不要放入截图、网址和配置分享文件。\n\n七、GitHub：以读取我的星标为例\n1. 打开 https://github.com/settings/personal-access-tokens ，选择 Fine-grained tokens → Generate new token。\n2. Token name 可填 Guanchao，Expiration 初次试用建议 30 天。Resource owner 选择自己的账号，Repository access 先选 Public repositories。\n3. 在 Permissions 的账号权限中，为「我的星标」选择 Starring → Read-only。需要「我的订阅」时再加 Watching → Read-only。无需授予写入或管理权限。\n4. 点 Generate token，复制令牌，按第九节绑定。只测试星标时，建议先在 GitHub 给一个公开项目点 Star，方便稍后核对结果。\n\n八、GitLab.com：读取星标或参与的项目\n1. 登录 GitLab.com，打开头像 → Edit profile → Access → Personal access tokens。也可从观潮对应平台的「平台令牌设置」进入。\n2. 若页面区分令牌类型，在 Generate token 菜单选择 Legacy token。填写名称和短期有效期，勾选 read_api。此权限可读取账号有权访问的多类 API 数据，范围可能超过观潮所用栏目。请勿选择包含写权限的 api。\n3. 创建并复制令牌。按下一节绑定 GitLab，选择「我的星标」或「我参与的项目」。\n\n九、绑定、选择栏目并验证\n1. 打开「我的信息流 → 身份与访问 → 管理凭证」。进入凭证页会丢弃未保存的访问设置，建议先绑定再选栏目。\n2. 找到对应平台，粘贴令牌，点「绑定令牌」并确认。看到「已绑定，待读取」只表示本地已保存，还没有向平台验证。\n3. 点「返回访问设置」，把该平台改为「混合访问」，保留「公共内容」，勾选「我的星标」，点「保存访问设置」。\n4. 回到「我的信息流」，点「读取账号内容」。核对平台和栏目后再确认。切到「账号内容」核对项目名，或回到「身份与访问」查看「已读取」。每个栏目最多读取 30 条，普通刷新不会更新账号内容。\n5. 若显示 0 条且没有报错，先清空搜索并检查屏蔽词，再确认该账号确有星标、令牌可访问对应项目。401 通常表示令牌无效或已过期，可重新生成并点「替换绑定」。403 时检查只读权限、组织限制和平台频率限制，先不要扩大权限。\n\n十、保存位置与撤销\nWindows 使用当前用户的凭据管理器。Docker 手填令牌仅保存在服务进程内存，重启后需重新绑定。使用只读挂载时，请参照随包 README.md 配置，再点「使用挂载」。\n账号结果只留在当前页面内存，不进入公共榜、AI 任务或扩展。「清空本次」会清除本页的账号和扩展结果，仍保留绑定。\n要停止使用，进入「管理凭证 → 解除绑定」，再去对应平台的令牌设置中删除或撤销该令牌。Docker 用户另行移除挂载文件。若令牌泄露，立即在平台端撤销，再创建新令牌。\n\n采集工坊 · 从网页创建订阅\n首页或「我的信息流」打开采集工坊。首次可选「试用离线示例」，标题包含填“潮汐”，预览应只剩 1 条。修改条件后重新预览。示例不访问网络。\n新建规则时输入最终 HTTPS 列表、RSS、Atom 或以 .json 结尾的公开文件地址。只解析静态内容，不运行网站脚本。账号及混合模式仅对 github.com 和 gitlab.com 提供平台设置入口，按已适配的栏目读取，不能携带凭证访问任意 URL。其他网站只支持匿名。请遵守来源的使用和访问限制。\n选择区域，依据示例值核对标题和链接，作者、时间、热度可选。标题筛选词用逗号隔开，排除优先。每个区域最多抽取前 150 条候选，保存最多 50 条。预览在 5 分钟内有效，频繁检测会淘汰旧预览。保存后在工坊查看。真实来源手动刷新至少间隔 15 秒，定时更新要求服务运行。失败保留上次成功结果。\n私人规则禁止导出和 AI。公开规则不会自动发布，允许 AI 后还需核对标题、接口及费用。每个实例共用本机数据库，私人标记不隔离同机使用者。请勿使用带秘密的路径。\n要分享，先将规则设为公开并保存。导出时核对域名、区域和字段名，具体路径、名称、筛选词、结果和 AI 权限不会导出。接收者打开「扩展中心」，选择 JSON，核对权限后安装并启用，点「在工坊打开」，补全目标地址，重新检测并保存。已保存的规则独立运行，可在工坊删除或改成仅手动。\n", "你是观潮任务助手。结合本次对话，用户的最新补充优先。助手追问不代表用户要求。偏好仅供参考，不能擅自添加来源。只负责把需求写成可核对的草案。禁止执行、保存、启用、删除、索要密钥或承诺已执行。信息不足、来源不明或功能不支持时只返回 {\"question\":\"一句澄清问题\"}。否则只返回一个 JSON 对象。goal 用通俗中文概括目的，禁止编造处理结果。只选择用户要求的来源，不扩大权限。用户说不要某个来源时不要把它加入 sources。只在用户明确要求时使用定时、简介或指标。\n格式 {\"goal\":\"目的\",\"name\":\"任务名\",\"plugin\":\"digest\",\"sources\":[\"github\"],\"any\":[],\"all\":[],\"none\":[],\"languages\":[],\"gain\":0,\"hours\":24,\"top\":50,\"limit\":10,\"at\":\"\",\"lang\":\"中文\",\"excerpt\":false,\"metrics\":false,\"custom\":\"\"}\nplugin 可选 digest摘要、translate翻译、code项目、paper论文、merge相似、value评分、trend排名、daily简报、read精读。来源标识 weibo、zhihu、baidu、douyin、bili、github、toutiao、it、v2ex、cv、un、hn 分别为微博、知乎、百度、抖音、哔哩哔哩、GitHub、今日头条、IT之家、V2EX、arXiv、联合国新闻、Hacker News。any、all、none 是任一词、必含词、排除词。languages 是编程语言。gain 是 GitHub 今日新增星标下限。at 手动留空，每日用 24 小时制 HH:MM。custom 只放用户额外的输出要求。不能指定接口、凭据或调用工具。"];
   return docs
  }
  async function guide(auth=false){
   const [book,prompt]=await guideFiles();
-  show('观潮用户指南',`<div class="st-head"><b>观潮 3.4.1</b>${btn('authGuide','个人凭证与授权')}${btn('guideFile','下载指南')}</div><div class="mi-guide">${book.split('\n\n').slice(1).map(p=>{const [title,...body]=p.split('\n');return `<section ${title.startsWith('六、')?'id="gc-auth-guide"':''}><h3>${esc(title)}</h3>${body.map(v=>`<p>${esc(v)}</p>`).join('')}</section>`}).join('')}</div>
+  show('观潮用户指南',`<div class="st-head"><b>观潮 3.4.2</b>${btn('authGuide','个人凭证与授权')}${btn('guideFile','下载指南')}</div><div class="mi-guide">${book.split('\n\n').slice(1).map(p=>{const [title,...body]=p.split('\n');return `<section ${title.startsWith('六、')?'id="gc-auth-guide"':''}><h3>${esc(title)}</h3>${body.map(v=>`<p>${esc(v)}</p>`).join('')}</section>`}).join('')}</div>
    <details><summary>查看助手的规划提示词</summary><pre>${esc(prompt)}</pre></details>${btn('assistant','打开用户助手','','primary')}`,'guide');
   if(auth)document.getElementById('gc-auth-guide')?.scrollIntoView({block:'start'})
  }
@@ -542,7 +595,7 @@ const Studio=(()=>{
  }
  function downloads(){
   show('部署到自己的设备',`<h3>在你的设备上独立采集</h3><p>偏好与历史保留在自己的设备，支持自定义网站、自备 AI 接口与后台定时任务。下方下载不含本站数据。</p>
-  <div class="st-grid">${['Windows','Docker'].map(v=>`<section class="st-card"><b>${v} 版</b><p>${v==='Windows'?'需 Python 3.10+，解压后运行 Start.cmd。':'适合常开设备，需 Docker Compose。'}</p><a class="btn" download href="/downloads/Guanchao-${v}-3.4.1-beta.zip">下载 ${v} 版</a></section>`).join('')}</div>`)
+  <div class="st-grid">${['Windows','Docker'].map(v=>`<section class="st-card"><b>${v} 版</b><p>${v==='Windows'?'需 Python 3.10+，解压后运行 Start.cmd。':'适合常开设备，需 Docker Compose。'}</p><a class="btn" download href="/downloads/Guanchao-${v}-3.4.2-beta.zip">下载 ${v} 版</a></section>`).join('')}</div>`)
  }
 
  document.addEventListener('input',e=>{
@@ -602,7 +655,7 @@ const Studio=(()=>{
     case 'guideFile':download('Guanchao-Guide.txt',docs[0]);break;
     case 'models':await load();management();break;
     case 'modelEdit':editModel(id);break;
-    case 'policySave':case 'modelSave':case 'modelTest':case 'modelRemove':case 'modelList':await configure(a,id,el);break;
+    case 'policySave':case 'modelSave':case 'modelSaveTest':case 'modelTest':case 'modelRemove':case 'modelList':await configure(a,id,el);break;
     case 'home':case 'one':{const t=a==='one'||(el.closest('.studio')&&focusOne)?window.gcDetail:null;await load();start(t);break}
     case 'all':start(null,{...read(),sources:state.enabled.filter(s=>!custom(s))});break;
     case 'back':{const saved=[...chosen];editor();chosen=new Set(saved);explicit=true;refreshList();explicit=!!pending?.manual;break}

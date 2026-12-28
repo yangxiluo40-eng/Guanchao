@@ -112,6 +112,45 @@ class ChromeSmoke(unittest.TestCase):
                     self.assertFalse(js("return !!localStorage.getItem('gc341.boardMemory')"))
                     js("toast('提示测试')")
                     self.assertLess(js("return document.querySelector('#toast').getBoundingClientRect().top"),55)
+                    # Mock the providers, not the UI, API, policy or quota checks.
+                    click('[data-do=close]')
+                    fixtures=dict(localOnly=True,models=[
+                        dict(id='local1',model='demo',url='http://127.0.0.1:11434/v1/chat/completions'),
+                        dict(id='cloud1',model='demo',url='https://example.org/v1/chat/completions',inputPrice=1,outputPrice=1),
+                        dict(id='nokey',model='demo',url='http://localhost:1234/v1/chat/completions',keyEnv='GC_KEY_BROWSER_TEST_MISSING')
+                    ])
+                    def wait_status(mid,status):
+                        for _ in range(70):
+                            if js("return document.querySelector('#check-"+mid+" [data-status]')?.dataset.status")==status:return
+                            time.sleep(.06)
+                        self.fail(mid+' expected '+status+' '+js("return document.querySelector('#panel').innerText").strip()[:900])
+                    with patch.object(server.engine,'settings',return_value=fixtures),patch.object(server.engine,'invoke',side_effect=['OK',OSError('offline'),'OK']) as invoke:
+                        js("window.confirm=()=>true")
+                        def open_models():
+                            click('[data-studio=home]')
+                            click('[data-studio=models]')
+                        open_models()
+                        click('[data-studio=modelTest][data-id=cloud1]')
+                        wait_status('cloud1','skip')
+                        click('[data-studio=modelTest][data-id=nokey]')
+                        wait_status('nokey','skip')
+                        invoke.assert_not_called()
+                        click('[data-studio=modelTest][data-id=local1]')
+                        wait_status('local1','ok')
+                        self.assertIn('连接成功',js("return document.querySelector('#check-local1').innerText"))
+                        click('[data-studio=modelTest][data-id=local1]')
+                        wait_status('local1','bad')
+                        self.assertNotIn('连接成功',js("return document.querySelector('#check-local1').innerText"))
+                        fixtures['localOnly']=False
+                        click('[data-do=close]')
+                        open_models()
+                        click('[data-studio=modelTest][data-id=cloud1]')
+                        wait_status('cloud1','ok')
+                        wait_status('local1','bad')
+                        self.assertEqual(invoke.call_count,3)
+                        self.assertTrue(js("return !!document.querySelector('#check-cloud1').innerText.includes('ms')"))
+                        click('[data-studio=modelEdit][data-id=cloud1]')
+                        self.assertTrue(js("return !!document.querySelector('[data-studio=modelSaveTest]')"))
                 finally:
                     if session:call(session,method='DELETE')
                     driver.terminate()

@@ -25,6 +25,37 @@ class Checks(unittest.TestCase):
                 engine.route('plan',body,app.db,app.state)
             send.assert_not_called()
 
+    def test_fresh_connection_each_time(self):
+        import http.server, json, threading
+        calls=[]
+        class Provider(http.server.BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_POST(self):
+                calls.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                if len(calls)==2:
+                    self.send_error(401)
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"choices":[{"message":{"content":"OK"}}]}')
+        with http.server.HTTPServer(('127.0.0.1',0),Provider) as endpoint:
+            thread=threading.Thread(target=endpoint.serve_forever,args=(.05,),daemon=True)
+            thread.start()
+            try:
+                model=dict(id='local1',model='demo',url=f'http://127.0.0.1:{endpoint.server_port}/v1/chat/completions')
+                with patch.object(engine,'settings',return_value=dict(models=[model])):
+                    m=engine.info(app.db)['models'][0]
+                    def test():
+                        return engine.route('model-test',dict(model=m['id'],tag=m['tag'],confirmed=True),app.db,app.state)
+                    self.assertTrue(test()['matched'])
+                    with self.assertRaisesRegex(public_sites.Rejected,'401'):test()
+                    self.assertTrue(test()['matched'])
+                    self.assertEqual(len(calls),3)
+                    self.assertTrue(all(v['max_tokens']==128 for v in calls))
+            finally:
+                endpoint.shutdown()
+                thread.join(2)
+
     def test_model_feedback(self):
         m=dict(id='demo',ready=True,model='demo')
         body=dict(model='demo',tag=engine.digest(m),confirmed=True)
