@@ -27,6 +27,9 @@ def validate(m):
     for k,pattern in [('name',r'[^\x00-\x1f]{1,42}'),('id',r'[a-z][a-z0-9.-]{2,49}'),('version',r'[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}')]:
         check(isinstance(m[k],str) and re.fullmatch(pattern,m[k]),'字段无效 '+k)
     t=m['type']
+    if t=='recipe':
+        from workshop import validate_share
+        return validate_share(m)
     check(isinstance(t,str) and t in SCHEMA,'不支持的插件类型')
     fields,perms=SCHEMA[t]
     c=m['config']
@@ -75,7 +78,7 @@ def remote(url,limit):
     family,sa=public_ips(u.hostname)[0]
     conn=PinnedHTTPS(u.hostname,family,sa)
     try:
-        conn.request('GET',u.path,headers={'User-Agent':'Guanchao/3.3','Accept':'application/json,text/plain'})
+        conn.request('GET',u.path,headers={'User-Agent':'Guanchao/3.4','Accept':'application/json,text/plain'})
         r=conn.getresponse()
         check(r.status==200,'来源返回 HTTP '+str(r.status)+'，请检查公开直链')
         until=time.monotonic()+10

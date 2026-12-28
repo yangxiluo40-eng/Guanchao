@@ -35,3 +35,8 @@ python plugin_cli.py sdk/examples/parser.json --sample sdk/sample.json
 本地 ZIP 只允许根目录的 plugin.json，一个文件，解压后至多 32 KiB；上传文件或目录上限 64 KiB。禁止嵌入令牌、私有地址或个人数据。单个解析器最多显示 50 条。扩展状态与订阅保存在当前浏览器，授权读取结果只在页面内存。禁用后不再应用规则，已发出的访问无法撤销。HTML/JSON 来源须遵守网站规则。
 
 新增平台授权需要贡献主程序适配器，审查域名、只读端点、字段白名单及测试。清单不能自设认证服务器。桌面通知不代表邮件或 Telegram 推送。主题仅能修改强调色。
+
+
+## 3.4 工坊规则
+
+在工坊中把离线示例设为公开，保存并导出即可生成可安装样例。使用 API 1，类型为 `recipe`，权限为 `network:域名`。config 仅含 url、region、mapping。mapping 包含 title、url、author、date、heat，后面三项可为空字符串。区域和字段名对应工坊检测结果，不执行脚本。导入后仅预填，用户确认检测和保存后生成独立规则。

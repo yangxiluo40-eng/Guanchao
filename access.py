@@ -106,7 +106,7 @@ def fetch(s,channel,token):
     host,domain,channels=PROVIDERS[s]
     conn=http.client.HTTPSConnection(host,timeout=12)
     try:
-        headers={'User-Agent':'Guanchao/3.3','Accept':'application/json'}
+        headers={'User-Agent':'Guanchao/3.4','Accept':'application/json'}
         if s=='github':headers['Authorization']='Bearer '+token
         else:headers['PRIVATE-TOKEN']=token
         conn.request('GET',channels[channel][1],headers=headers)

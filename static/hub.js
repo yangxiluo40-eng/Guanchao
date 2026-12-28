@@ -4,7 +4,7 @@ const Hub=(()=>{
  const save=(k,v)=>localStorage.setItem('gc33.'+k,JSON.stringify(v));
  const modes={anonymous:'匿名访问',account:'账号授权访问',mixed:'混合访问'};
  const labels={stars:'星标',watch:'订阅',member:'参与项目',public:'授权 · 公开项目'};
- const kinds={source:'公开来源',parser:'JSON 解析',identity:'授权预设',ranking:'兴趣排序',ai:'AI 指令',theme:'主题配色',notify:'桌面提醒'};
+ const kinds={recipe:'工坊规则',source:'公开来源',parser:'JSON 解析',identity:'授权预设',ranking:'兴趣排序',ai:'AI 指令',theme:'主题配色',notify:'桌面提醒'};
  const btn=(k,t,id='',c='')=>`<button type="button" class="btn ${c}" data-hub="${k}" data-ref="${esc(id)}">${esc(t)}</button>`;
  const checked=x=>x?'checked':'';
  const note=s=>`<p class="h-note">${esc(s)}</p>`;
@@ -21,7 +21,7 @@ const Hub=(()=>{
    ${note('匿名只采公共内容。混合模式匿名采公共榜，手动读取账号内容。账号模式仅按授权读取，未适配的平台会暂停。公开榜单的刷新频率仍由采集设置控制。')}
    <div class="buttons">${btn('accounts','管理凭证')}</div><div id="h-sites">${keys.map(s=>{
      const v={...(cfg.sites[s]||{mode:'inherit',public:true,private:[],fallback:false})},p=info.providers[s];
-     if(preset?.provider===s){v.mode='mixed';v.private=[preset.channel]}
+     if(preset?.provider===s){v.mode=preset.mode||'mixed';v.private=[preset.channel]}
      const record=info.bindings[s];
      return `<section class="h-card" data-site="${esc(s)}"><div class="h-split"><b>${logo(s)} ${esc(state.boards[s].name)}</b><select class="field" name="mode">${options({inherit:'沿用默认',...modes},v.mode)}</select></div>
        <label><input type="checkbox" name="public" ${checked(v.public)}> 公共内容</label>
@@ -64,10 +64,10 @@ const Hub=(()=>{
  function draw(){
    const rows=[...publicRows(),...privateRows,...Object.values(extras).flat()].filter(t=>!match(t,prefs.blocked)&&(!q||(t.title+' '+t.origin+' '+(t.desc||'')).toLowerCase().includes(q))&&(tab==='all'||t.group===tab));
    rows.sort((a,b)=>score(b)-score(a));
-   $('.date').textContent='观潮 3.3 Beta · 仅本机';
+   $('.date').textContent='观潮 3.4 Beta · 仅本机';
    $('.meta').textContent=rows.length+' 条内容 · 授权结果不进入公共榜、AI 或扩展';
    $('#switcher').innerHTML='';
-   $('#extra').innerHTML=`<div class="h-tools">${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
+   $('#extra').innerHTML=`<div class="h-tools"><button class="btn" data-work="list">采集工坊</button>${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
    $('.tabs').hidden=false;
    $('.tabs').innerHTML=Object.entries({all:'综合',public:'公开兴趣',private:'账号内容',extra:'扩展来源'}).map(([k,n])=>btn('tab',n,k,tab===k?'active':'')).join('');
    $('.actions').innerHTML=btn('clear','清空本次')+btn('read',fetching?'正在读取…':'读取账号内容','','primary');
@@ -122,7 +122,7 @@ const Hub=(()=>{
    shell('扩展中心',`<div class="h-split"><b>我的扩展 · ${installed.length}</b>${btn('gallery','内置目录')}</div>
    ${installed.map(({m,on},i)=>`<section class="h-card"><b>${esc(m.name)}</b> · ${kinds[m.type]} · ${esc(m.version)}
    ${note(m.permissions.join(' · '))}
-   <div class="buttons">${btn('toggle',on?'停用':'启用',i)}${on&&['parser','source','identity'].includes(m.type)?btn('run',m.type==='identity'?'预填设置':'读取来源',i,'primary'):''}${btn('details','清单',i)}${btn('uninstall','卸载',i)}</div></section>`).join('')}
+   <div class="buttons">${btn('toggle',on?'停用':'启用',i)}${on&&['recipe','parser','source','identity'].includes(m.type)?btn('run',m.type==='recipe'?'在工坊打开':m.type==='identity'?'预填设置':'读取来源',i,'primary'):''}${btn('details','清单',i)}${btn('uninstall','卸载',i)}</div></section>`).join('')}
    <h3>本地安装与开发</h3><input type="file" id="h-file" accept=".json,.zip">
    <details><summary>开发者模式 · 粘贴清单</summary><textarea id="h-json" rows="7" class="field" placeholder="plugin.json"></textarea>${btn('validate','校验并预览')}</details>
    <h3>GitHub 与订阅目录</h3><input class="field" id="h-url" placeholder="公开 HTTPS 清单或 GitHub blob 文件链接">
@@ -130,7 +130,7 @@ const Hub=(()=>{
    ${feeds.map((f,i)=>`<div class="h-card">${esc(f)}<div class="buttons">${btn('reload','检查更新',i)}${btn('forget','取消订阅',i)}</div></div>`).join('')}
    ${note('订阅仅在手动检查时直连公开地址。更新前重新确认权限。插件只执行固定规则，无脚本、账号密钥或私人数据访问权限。')}`)
  }
- const tips={source:'仅在点击读取时直连清单中的网址。',parser:'读取公开 JSON，按给定字段提取标题和链接。',identity:'只能预填栏目，不能读取凭证或发出请求。',ai:'加入插件管理，需再次选择启用。请核对指令及外发内容。已保存的定时任务有独立授权，停用前请先停止相关任务。',ranking:'只对公开信息流调整得分。',theme:'更改界面强调色。',notify:'在页面打开时提醒新匹配的公共标题，通知可能出现在锁屏。'};
+ const tips={recipe:'只预填字段规则。需手动检测、预览并保存。停用扩展不会删除独立保存的规则。',source:'仅在点击读取时直连清单中的网址。',parser:'读取公开 JSON，按给定字段提取标题和链接。',identity:'只能预填栏目，不能读取凭证或发出请求。',ai:'加入插件管理，需再次选择启用。请核对指令及外发内容。已保存的定时任务有独立授权，停用前请先停止相关任务。',ranking:'只对公开信息流调整得分。',theme:'更改界面强调色。',notify:'在页面打开时提醒新匹配的公共标题，通知可能出现在锁屏。'};
  function previewList(ms,readOnly=false){
    pending=ms;
    shell('检查插件与权限',ms.map((m,i)=>`<section class="h-card"><b>${esc(m.name)}</b> · ${esc(m.id)} · v${esc(m.version)}
@@ -231,6 +231,7 @@ const Hub=(()=>{
      case 'run':{
        if(!p.on)return;
        const m=p.m;
+       if(m.type==='recipe')return Workshop.importRule(m.config);
        if(m.type==='identity'){info=await api('access/info',{});accessPanel(m.config);return}
        if(!confirm('匿名直连此公开网址？\n'+m.config.url))return;
        const start=epoch;
@@ -263,5 +264,5 @@ const Hub=(()=>{
  window.addEventListener('pagehide',()=>{clear();if(page==='mine')draw()});
  window.addEventListener('storage',e=>{if(e.key==='gc33.installed'){installed=load('installed',[]);extras={};applyTheme();if(page==='mine')draw()}});
  applyTheme();
- return {draw,observe,prompts,clear}
+ return {draw,observe,prompts,clear,configure:async(provider,mode)=>{info=await api('access/info',{});accessPanel({provider,mode,channel:'stars'})}}
 })();
