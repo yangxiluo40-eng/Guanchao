@@ -90,7 +90,7 @@ def model_spec(b):
     local=local_url(url)
     check(u.hostname and u.path.startswith('/') and len(u.path)>1 and re.fullmatch(r'[A-Za-z0-9.:\[\]-]+',u.netloc),'请填写完整接口地址和路径。')
     check((u.scheme=='https' and (local or ('.' in u.hostname and not re.fullmatch('[0-9.]+',u.hostname)))) or (local and u.scheme=='http'),'云端仅支持 HTTPS 域名。本机接口可用 http://127.0.0.1。')
-    check(u.port not in (0,8767,8768,8780) and (not local or (u.port and u.port>=1024)),'请检查模型服务端口，不可使用观潮自身端口。')
+    check(u.port not in (0,8767,8768,8771,8780) and (not local or (u.port and u.port>=1024)),'请检查模型服务端口，不可使用观潮自身端口。')
     check(b['format'] in ('chat','gemini','messages'))
     m=dict(name=name,id=mid,model=model,url=url,format=b['format'])
     for k in ('inputPrice','outputPrice'):

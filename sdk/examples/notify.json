@@ -1,0 +1,17 @@
+{
+  "api": 1,
+  "id": "gc.cvnotice",
+  "version": "1.0.0",
+  "name": "视觉论文桌面提醒",
+  "type": "notify",
+  "permissions": [
+    "public.read",
+    "desktop.notify"
+  ],
+  "config": {
+    "terms": [
+      "object detection",
+      "image segmentation"
+    ]
+  }
+}

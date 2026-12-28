@@ -1,0 +1,16 @@
+{
+  "api": 1,
+  "id": "gc.hacker",
+  "version": "1.0.0",
+  "name": "开发者新闻 JSON",
+  "type": "parser",
+  "permissions": [
+    "network:hn.algolia.com"
+  ],
+  "config": {
+    "url": "https://hn.algolia.com/api/v1/search",
+    "list": "hits",
+    "title": "title",
+    "link": "url"
+  }
+}

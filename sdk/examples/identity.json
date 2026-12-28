@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "id": "gc.star",
+  "version": "1.0.0",
+  "name": "GitHub 星标与趋势",
+  "type": "identity",
+  "permissions": [
+    "profile.suggest"
+  ],
+  "config": {
+    "provider": "github",
+    "channel": "stars"
+  }
+}

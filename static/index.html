@@ -6,6 +6,7 @@
 <title>观潮 · 全网热榜</title>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="hub.css">
 </head>
 <body>
 <header><div class="wrap top">
@@ -25,10 +26,14 @@
 <section id="content" aria-label="热点内容"></section>
 <footer></footer>
 </main>
+<button id="sunDock" aria-expanded="false" aria-controls="gc-chat" data-studio="assistant" title="打开观潮助手" aria-label="打开观潮助手"><img src="/sun.png" alt="" class="sunFace"></button>
 <dialog><div class="dialogHead"><h2></h2><button class="icon" data-do="close" title="关闭"><i data-icon="close"></i></button></div><div id="panel"></div></dialog>
-<div id="toast" role="status"></div>
+<div id="toast" popover="manual" role="status"></div>
 <script src="criteria.js"></script>
+<script src="hub.js"></script>
 <script src="app.js"></script>
+<script src="workshop.js"></script>
 <script src="plugins.js"></script>
+<script src="assistant.js"></script>
 </body>
 </html>

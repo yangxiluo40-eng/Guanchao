@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "gc.arxiv",
+  "version": "1.0.0",
+  "name": "arXiv 机器学习",
+  "type": "source",
+  "permissions": [
+    "network:rss.arxiv.org"
+  ],
+  "config": {
+    "url": "https://rss.arxiv.org/rss/cs.LG"
+  }
+}

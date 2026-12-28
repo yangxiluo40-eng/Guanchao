@@ -2,7 +2,7 @@ FROM python:3.13-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 GC_CONTAINER=1
 RUN mkdir -p /app/data && touch /app/data/.init && chown 10001:10001 /app/data
-COPY --chown=10001:10001 server.py model_store.py engine.py public_sites.py sources.py feed.py edition.txt sample.json /app/
+COPY --chown=10001:10001 server.py workshop.py access.py extensions.py model_store.py engine.py public_sites.py sources.py feed.py edition.txt sample.json /app/
 COPY --chown=10001:10001 static/ /app/static/
 USER 10001:10001
 EXPOSE 8768
