@@ -391,3 +391,20 @@ dialog:has(#sunProfile) #panel{max-height:calc(92dvh - 64px);padding:14px 18px}
 .ranktrace{font-variant-numeric:tabular-nums}
 body{padding-bottom:90px}
 @media(max-width:600px){#sunDock{width:58px;height:58px;bottom:12px;right:12px}dialog:has(#sunProfile){right:3vw;bottom:12px}#sunProfile{gap:6px}#sunProfile .sunFace{width:46px;height:46px}}
+
+#toast{inset:max(14px,env(safe-area-inset-top)) auto auto 50%;margin:0;border:0;z-index:9999;max-height:30vh;overflow:auto}
+.platforms [draggable=true],.board-edit[draggable=true]{cursor:grab}
+.board-edit{display:flex;align-items:center;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding:10px 0}
+.board-edit b{margin-right:auto}
+.board-edit .btn{padding:5px 9px;height:34px;font-size:13px}
+.gc-thread{display:grid;gap:10px;max-height:33vh;overflow:auto;margin:12px 0;scrollbar-width:thin}
+.gc-thread div{padding:10px 14px;border-radius:14px;background:var(--tint);width:fit-content;max-width:91%;overflow-wrap:anywhere;white-space:pre-wrap}
+.gc-thread .mine{justify-self:end;color:white;background:var(--navy)}
+.gc-thread small{display:block;opacity:.8}
+.gc-status{border-left:3px solid #21956f;padding:10px 14px;background:var(--tint);margin:12px 0;overflow-wrap:anywhere}
+.gc-status.bad{border-color:var(--accent)}
+#sunProfile~.st-foot{position:sticky;bottom:-14px;background:var(--card);padding:10px 0}
+@media(max-width:560px){.board-edit b{width:100%}}
+
+#switcher.fixed-bar{position:sticky;top:0;z-index:12;background:var(--bg);padding:8px 0;max-height:35vh;overflow:auto}
+#switcher.fixed-bar .platforms{margin-top:0}

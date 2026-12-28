@@ -94,9 +94,7 @@ def build(b,kind='send'):
     if kind=='plan':
         request=valid_text(b['request'],1200)
         ensure(not re.search(r'(?:sk-[a-z0-9_-]{12,}|bearer\s+\S+|api[_ -]?key\s*[:=：])',request,re.I),'请移除疑似密钥。')
-        guide=(ROOT/'static'/'guide.txt').read_text('utf8')
-        prompt=(ROOT/'static'/'assistant-prompt.txt').read_text('utf8')
-        system=prompt+'\n\n'+guide
+        system=(ROOT/'static'/'assistant-prompt.txt').read_text('utf8')
         n=min(1500,m.get('maxOut',1500))
         return m,system,request,len((system+request).encode())+128,n
     validate(b['rows'])
@@ -137,6 +135,16 @@ def invoke(m,system,user,n):
     if not isinstance(out,str) or not out.strip():raise ValueError()
     if token and token in out:raise ValueError()
     return out[:16000]
+def budget_message(c,tokens,cost):
+    limits=policy()
+    used=c.execute('SELECT calls,tokens,cost FROM limits WHERE day=?',(day(),)).fetchone() or (0,0,0)
+    reasons=[]
+    for i,(key,label,need) in enumerate([('calls','调用次数',1),('tokens','预估 token',tokens),('cost','预算（美元）',cost)]):
+        if used[i]+need>limits[key]:
+            reasons.append(f"{label}已用 {used[i]:g}，本次需 {need:g}，每日上限 {limits[key]:g}")
+    if reasons:return '本次未发送。'+'。'.join(reasons)+'。请到模型管理调整限额，或等服务端次日重置。'
+    return ''
+
 def run(db,b,kind='send'):
     ensure(b.get('confirmed') is True,'请先核对本次内容。')
     ensure(GATE.acquire(False),'另一个任务正在运行，请稍后重试。')
@@ -159,11 +167,17 @@ def run(db,b,kind='send'):
             cost=estimate(m,inp,n)
             c.execute('INSERT OR IGNORE INTO limits VALUES(?,0,0,0)',(day(),))
             ok=c.execute('UPDATE limits SET calls=calls+1,tokens=tokens+?,cost=cost+? WHERE day=? AND calls+1<=? AND tokens+?<=? AND cost+?<=?',(tokens,cost,day(),p['calls'],tokens,p['tokens'],cost,p['cost'])).rowcount
-            ensure(ok,'达到每日次数、预估 token 或费用上限。本次未发送。')
+            if not ok:raise Rejected(budget_message(c,tokens,cost) or '未能预留额度，本次未发送。')
         try:out=invoke(m,system,user,n)
-        except Exception:
+        except Exception as exc:
             with db() as c:log(c,'请求失败',tokens,cost,'')
-            raise Rejected('模型未返回有效结果。请检查模型名、服务、密钥或接口格式。已保留本次配额占用。')
+            code=getattr(exc,'code',None)
+            if code:
+                why={400:'检查模型名称和请求格式',401:'检查 API 密钥是否正确或过期',402:'检查服务商账户余额',403:'检查账号权限和模型访问范围',404:'检查接口地址和模型名称',429:'服务商限流或额度不足，请检查账户并稍后重试'}.get(code,'请检查服务商状态和配置')
+                reason=f'服务商返回 HTTP {code}，{why}。'
+            elif isinstance(exc,OSError):reason='无法连接模型服务，请检查网络、地址及服务是否启动。'
+            else:reason='未读到有效回复，请检查模型名称和接口格式。'
+            raise Rejected(reason+'本次本地预留额度已保留。') from None
         with db() as c:log(c,'完成',tokens,cost,out)
         return dict(text=out,cached=False)
     finally:GATE.release()
@@ -239,11 +253,13 @@ def route(path,body,db,state):
         b=dict(model=body['model'],tag=body['tag'],request=body.get('request'),name='助手拟定方案',rows=[],confirmed=body.get('confirmed'))
         if path=='plan':return run(db,b,'plan')
         m,system,user,inp,n=build(b,'plan')
-        return dict(tokens=inp+n,cost=estimate(m,inp,n),system=system,user=user)
+        cost=estimate(m,inp,n)
+        with db() as c:warning=budget_message(c,inp+n,cost)
+        return dict(tokens=inp+n,cost=cost,system=system,user=user,warning=warning)
     if path=='model-test':
         ensure(body.get('confirmed') is True)
-        run(db,dict(model=body['model'],tag=body['tag'],confirmed=True,name='接口连接测试',instruction='只回复 OK',maxOut=128,rows=[dict(title='OK',source='Guanchao',rank=1)]),'test')
-        return dict(ok=True)
+        reply=run(db,dict(model=body['model'],tag=body['tag'],confirmed=True,name='接口连接测试',instruction='只回复 OK',maxOut=128,rows=[dict(title='OK',source='Guanchao',rank=1)]),'test')
+        return dict(ok=True,matched=reply['text'].strip().upper()=='OK')
     if path=='model-list':return discover(body)
     if path=='send':return run(db,body)
     if path=='quote':

@@ -12,6 +12,28 @@ class Checks(unittest.TestCase):
         self.addCleanup(setattr,app,'DB',original)
         app.DB=Path(temp.name)/'test.db'
         app.setup()
+    def test_plan_quota(self):
+        m=dict(id='demo',ready=True,model='demo')
+        body=dict(model='demo',tag=engine.digest(m),request='你：摘要，最多5条。助手：哪个平台？你：微博',confirmed=True)
+        with patch.object(engine,'profiles',return_value={'demo':m}),patch.object(engine,'policy',return_value=dict(calls=0,tokens=20,cost=1)),patch.object(engine,'invoke') as send:
+            quote=engine.route('plan-quote',body,app.db,app.state)
+            self.assertIn('调用次数',quote['warning'])
+            self.assertIn('预估 token',quote['warning'])
+            self.assertNotIn('用户指南',quote['system'])
+            self.assertEqual(quote['user'],body['request'])
+            with self.assertRaisesRegex(public_sites.Rejected,'本次未发送'):
+                engine.route('plan',body,app.db,app.state)
+            send.assert_not_called()
+
+    def test_model_feedback(self):
+        m=dict(id='demo',ready=True,model='demo')
+        body=dict(model='demo',tag=engine.digest(m),confirmed=True)
+        with patch.object(engine,'profiles',return_value={'demo':m}),patch.object(engine,'invoke',side_effect=['OK','hello',engine.urllib.error.HTTPError('https://example.org',401,'bad',{},None)]):
+            self.assertTrue(engine.route('model-test',body,app.db,app.state)['matched'])
+            self.assertFalse(engine.route('model-test',body,app.db,app.state)['matched'])
+            with self.assertRaisesRegex(public_sites.Rejected,'401.*密钥'):
+                engine.route('model-test',body,app.db,app.state)
+
     def test_rates(self):
         app.save_config(dict(minutes=17,enabled=['github','hn','it'],intervals={'github':9,'hn':0}))
         self.assertEqual(app.periods(app.state()),dict(github=9,hn=0,it=1020))

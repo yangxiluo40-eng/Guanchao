@@ -51,8 +51,10 @@ let prefs={theme:'light',sub:[],blocked:[],saved:[],notify:false,view:'grid'};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('gc3')))}catch{}
 let page='home',cat='全部',q='',state,sample,isSample,items=[],timer,expanded=new Set(),previous=null,polling=false,pending=false;
 function toast(s){
+ const bar=$('#toast');
+ if(bar.showPopover&&!bar.matches(':popover-open'))bar.showPopover();
  clearTimeout(timer);$('#toast').textContent=s;$('#toast').classList.add('on');
- timer=setTimeout(()=>$('#toast').classList.remove('on'),3200)
+ timer=setTimeout(()=>{bar.classList.remove('on');bar.hidePopover?.()},4500)
 }
 function save(){try{localStorage.setItem('gc3',JSON.stringify(prefs))}catch{toast('浏览器未能保存本地偏好，请检查存储空间')}}
 function theme(){
@@ -111,7 +113,7 @@ function rangeText(t){
 }
 function contentRows(){
  if(!state.enabled.includes(platform))platform='all';
- const ids=page==='boards'&&platform!=='all'?[platform]:state.enabled;
+ const ids=page==='boards'?(platform==='all'?boardOrder():[platform]):state.enabled;
  const hasData=state.enabled.some(s=>state.boards[s].stamp||state.boards[s].paused)||(state.enabled.includes('github')&&state.projects.length>0);
  isSample=!hasData&&page!=='rise'&&page!=='saved'&&ids.some(s=>sample[s]);
  let current=ids.flatMap(s=>(isSample?sample[s]||[]:state.boards[s].rows).map(t=>({...t,s,sample:isSample,stamp:state.boards[s].stamp})));
@@ -204,6 +206,7 @@ function render(){
  $('h1').textContent=page==='boards'&&platform!=='all'?boards[platform].name:pages[page];
  document.body.classList.toggle('personal',page==='mine');
  if(page==='mine'){isSample=false;Hub.draw();return}
+ $('#switcher').classList.toggle('fixed-bar',page==='boards'&&!!prefs.stickBar);
  $('#switcher').innerHTML=page==='boards'?platformBar():'';
  $('.meta').innerHTML=`<span><b>${sources}</b> 个平台</span><em></em><span><b>${items.length}</b> 条${page==='saved'?'收藏':'热点'}</span>${page==='saved'?'':`<em></em><button data-do="settings"><i class="dot ${isSample||hasCache||!latest?'amber':''}"></i>${offline}</button>`}`;
  $('#extra').innerHTML=page==='rise'?compareHeader():page==='bell'?`<div class="chips">${prefs.sub.map((v,i)=>`<button data-remove="${i}" title="移除订阅">${esc(v)} ${ico('close')}</button>`).join('')}<button data-do="subscribe">${ico('plus')} 订阅关键词</button></div>`:'';
@@ -214,14 +217,14 @@ function render(){
  const online=state.edition==='online';
  $('.tools [data-do="sites"]').title=online?'下载自托管版':'网站与隐私';
  $('.tools [data-do="settings"]').title=online?'阅读设置':'采集设置';
- $('.date').innerHTML+=' · 3.4.0-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
+ $('.date').innerHTML+=' · 3.4.1-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
  $('.actions').innerHTML=(!online&&!preview&&page==='home'?'<button class="btn" data-work="list">采集工坊</button>':'')+(adjustable?`<button class="btn adjust ${customOn?'filtered':''}" data-do="criteria">${ico('filter')}${customOn?'已自定义':'筛选标准'}</button>`:'')+`<button class="btn ai-hub" data-studio="home">${ico('ai')}插件中心</button>`+(page==='home'?`
  <button class="btn" data-do="sites">${ico('plus')}${online?"下载部署":"添加网站"}</button><button class="btn brief" data-do="brief">${ico('ai')}热点简报</button>`:'')+
  (page==='saved'?`<button data-do="export" class="btn">${ico('download')}导出</button>`:`<button class="btn refresh" data-sync="${page==='boards'?platform:'all'}" ${waiting?'disabled':''}>${ico('sync',waiting?'spin':'')}${waiting?'采集中':'刷新'}</button>`);
  $('#content').className=items.length&&grid?'grid':'';
  if(page==='home')$('#content').innerHTML=totalBoard();
  else if(page==='boards'&&!grid)$('#content').innerHTML=singleBoard();
- else $('#content').innerHTML=items.length?(grid?ids.map(card).join(''):list()):empty();
+ else $('#content').innerHTML=items.length?(grid?boardOrder().map(card).join(''):list()):empty();
  $('footer').innerHTML=`<span>${isSample?'2026-12-27 离线样本，标题已简写，未计入趋势。':page==='rise'&&riseView!=='rise'?'与各平台上次成功采集相比':page==='rise'?'与上次成功采集相比 · 最近 '+criteria('rise').hours+' 小时 · 至少上升 '+criteria('rise').delta+' 名':'热度由各平台提供，仅在同一平台内比较。'}</span><button data-do="settings">${preview?'离线预览 · 启动完整版可联网采集':busy?'正在采集 '+busy+' 个平台':failed?failed+' 个来源更新失败':'管理 '+ids.length+' 个来源'} ${ico('right')}</button>`;
 }
 
@@ -314,8 +317,8 @@ function notify(){
 }
 async function update(){
  const data=await api('state');
- if(data.version!=='3.4.0-beta'||!['windows','docker'].includes(data.edition)){
-   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.4.0-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
+ if(data.version!=='3.4.1-beta'||!['windows','docker'].includes(data.edition)){
+   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.4.1-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
    return
  }
  if(data.edition==='online'&&prefs.hiddenSources)data.enabled=data.enabled.filter(s=>!prefs.hiddenSources.includes(s));
@@ -326,8 +329,8 @@ async function update(){
  }
  if(pending&&!state.active.length){
   pending=false;
-  const ok=state.enabled.filter(s=>!state.boards[s].error&&state.boards[s].stamp).length;
-  toast(ok?ok+' 个平台有可用数据，详情见采集设置':'未获取到新数据，已保留原有内容')
+  const failed=refreshBatch.filter(s=>state.boards[s]?.error);
+  toast('本次采集 '+refreshBatch.length+' 个平台，失败 '+failed.length+' 个'+(failed.length?'（'+failed.map(s=>state.boards[s].name).join('、')+'）。详情见采集设置':'，已完成'))
  }
 }
 let nextPoll;
@@ -339,12 +342,13 @@ async function poll(){
  polling=false;
  nextPoll=setTimeout(poll,state?.active.length?1200:15000)
 }
+let refreshBatch=[];
 async function refresh(s){
  if(state.edition==="online"){await update();return toast("已读取总站最近一次采集结果")}
  if(preview)return modal('开启实时采集','<p>当前是离线预览，展示 2026-12-27 的历史样本。请解压完整版并双击 Start.cmd，浏览器会自动打开本地采集页面。</p>');
  const r=await api('refresh',s==='all'?{}:{source:s});
  if(!r.started.length)return toast(r.active.length?'采集中，请稍候':'当前无可刷新公共来源，请检查身份与访问');
- pending=true;await poll()
+ refreshBatch=r.started;pending=true;await poll()
 }
 document.addEventListener('click',async e=>{
  const el=e.target.closest('button');
@@ -354,7 +358,7 @@ document.addEventListener('click',async e=>{
  if(d.preset!==undefined){preset(d.preset);return}
  if(d.compare){riseView=d.compare;render();return}
  if(d.page){platform='all';navigate(d.page)}
- if(d.platform){platform=d.platform;cat='全部';q=$('#q').value='';page='boards';expanded.clear();render();window.scrollTo(0,0)}
+ if(d.platform){recordBoard(d.platform);platform=d.platform;cat='全部';q=$('#q').value='';page='boards';expanded.clear();render();window.scrollTo(0,0)}
  if(d.git){githubMode=d.git;render()}
  if(d.removeSite)await removeSite(d.removeSite);
  if(d.visit){dialog.close();platform=d.visit;navigate('boards')}
@@ -475,8 +479,74 @@ function totalBoard(){
  <aside><article><div class="totop"><h2>平台分榜</h2><button data-platform="all">全部 ${ico('right')}</button></div>
  <div class="jump">${shortcuts}</div><button class="more" data-do="sites">${ico('plus')} ${state.edition==='online'?'下载自托管版':'添加与管理网站'}</button></article></aside></div>`
 }
+function boardOrder(includeHidden=false){
+ const all=[...new Set([...(prefs.boardOrder||[]),...state.enabled])];
+ const pinned=prefs.pinned||[],hidden=prefs.removed||[];
+ const visible=all.filter(s=>state.enabled.includes(s)&&(includeHidden||!hidden.includes(s)))
+   .sort((a,b)=>Number(pinned.includes(b))-Number(pinned.includes(a)));
+ return visible.length||includeHidden?visible:state.enabled.slice(0,1)
+}
 function platformBar(){
- return `<div class="platforms"><button data-platform="all" class="${platform==='all'?'active':''}">全部分榜</button>${state.enabled.map(s=>`<button data-platform="${s}" title="${state.boards[s].name}" class="${s===platform?'active':''}">${logo(s)}<span>${state.boards[s].name}</span></button>`).join('')}<button data-do="sites">${ico('plus')}添加网站</button></div>`
+ return `<div class="platforms"><button data-platform="all" class="${platform==='all'?'active':''}">全部分榜</button>${boardOrder().map(s=>`<button draggable="true" data-board="${s}" data-platform="${s}" title="拖动排序 · ${esc(state.boards[s].name)}" class="${s===platform?'active':''}">${logo(s)}<span>${(prefs.pinned||[]).includes(s)?'★ ':''}${esc(state.boards[s].name)}</span></button>`).join('')}<button data-layout="manage">管理栏目</button><button data-layout="sticky">${prefs.stickBar?"取消固定":"固定栏"}</button><button data-do="sites">${ico('plus')}添加网站</button></div>`
+}
+function manageBoards(){
+ const y=$('#panel').scrollTop;
+ modal('管理栏目',`<p>拖动栏目排序，或使用上下移动按钮。星标栏目固定在前面。移除只影响平台分榜，仍可在这里恢复。若要停止采集，请到采集设置取消勾选。</p>
+ ${boardOrder(true).map(s=>{
+   const hidden=(prefs.removed||[]).includes(s),pinned=(prefs.pinned||[]).includes(s);
+   const b=(a,t)=>`<button class="btn" data-layout="${a}" data-id="${s}">${t}</button>`;
+   return `<div class="board-edit" draggable="${!hidden}" data-board="${s}"><b>${esc(state.boards[s].name)}</b>${hidden?b('restore','恢复'):b('up','上移')+b('down','下移')+b('pin',pinned?'取消置顶':'置顶')+b('hide','移除')}</div>`
+ }).join('')}<div class="buttons"><button class="btn" data-layout="reset">恢复默认布局</button><button class="btn primary" data-do="close">完成</button></div>`);
+ $('#panel').scrollTop=y
+}
+function layoutDone(){
+ save();render();if(dialog.open&&$('.board-edit'))manageBoards()
+}
+function moveBoard(s,target){
+ const ids=boardOrder(true),i=ids.indexOf(s),j=ids.indexOf(target);
+ if(i<0||j<0||i===j)return;
+ if((prefs.pinned||[]).includes(s)!==(prefs.pinned||[]).includes(target))return toast('请先调整置顶状态，再在同组拖动');
+ ids.splice(i,1);ids.splice(j,0,s);prefs.boardOrder=ids;layoutDone()
+}
+let draggedBoard='';
+document.addEventListener('dragstart',e=>{
+ const b=e.target.closest('[data-board]');if(!b||!b.draggable)return;
+ draggedBoard=b.dataset.board;e.dataTransfer.setData('text/plain',draggedBoard)
+});
+document.addEventListener('dragover',e=>{if(draggedBoard&&e.target.closest('[data-board]'))e.preventDefault()});
+document.addEventListener('drop',e=>{
+ const b=e.target.closest('[data-board]');if(!draggedBoard||!b)return;
+ e.preventDefault();moveBoard(draggedBoard,b.dataset.board);draggedBoard=''
+});
+document.addEventListener('dragend',()=>{draggedBoard=''});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-layout]');if(!b)return;
+ const {layout:a,id:s}=b.dataset,ids=boardOrder();
+ if(a==='manage')return manageBoards();
+ if(a==='sticky')prefs.stickBar=!prefs.stickBar;
+ if(a==='reset'){prefs.stickBar=false;prefs.boardOrder=[];prefs.pinned=[];prefs.removed=[]}
+ if(a==='pin'){const p=prefs.pinned||[];prefs.pinned=p.includes(s)?p.filter(k=>k!==s):p.concat(s)}
+ if(a==='hide'){
+   if(ids.length<=1)return toast('请至少保留一个栏目');
+   prefs.removed=[...(prefs.removed||[]),s];if(platform===s)platform='all'
+ }
+ if(a==='restore')prefs.removed=(prefs.removed||[]).filter(k=>k!==s);
+ if(a==='up'||a==='down')return moveBoard(s,ids[ids.indexOf(s)+(a==='up'?-1:1)]);
+ layoutDone()
+});
+const memoryKey='gc341.boardMemory';
+function readMemory(){
+ try{return JSON.parse(localStorage.getItem(memoryKey))||{}}catch{return {}}
+}
+function recordBoard(s){
+ if(!['github','gitlab','weibo','zhihu','baidu','bili','douyin','cv','toutiao','v2ex','it','un','hn'].includes(s))return;
+ const m=readMemory();if(!m.enabled||!state.boards[s]||state.boards[s].paused)return;
+ m.counts[s]=(m.counts[s]||0)+1;
+ try{localStorage.setItem(memoryKey,JSON.stringify(m))}catch{toast('本机偏好保存失败')}
+}
+function memorySummary(){
+ const m=readMemory();
+ return m.enabled?Object.entries(m.counts).filter(([s])=>state.boards[s]).sort((a,b)=>b[1]-a[1]).map(([s,n])=>state.boards[s].name+' '+n+' 次').join('、'):''
 }
 function growth(t){return Number(String(t.heat||'').replaceAll(',',''))||0}
 function projectStats(t){
@@ -567,7 +637,7 @@ async function removeSite(s){
  if(!confirm(s==='all'?'确定清除采集数据、本地账号绑定、扩展、兴趣与浏览器偏好并关闭自动采集？外部令牌、挂载文件和模型凭据须单独管理。此操作无法撤销。':'移除此网站及其采集记录和收藏？'))return;
  try{
   if(!preview)await api('purge',{source:s});
-  if(s==='all'){localStorage.removeItem('guanchao.sun.avatar.v1');localStorage.removeItem('gc3');localStorage.removeItem('gc3-studio');for(const k of ['installed','interest','feeds'])localStorage.removeItem('gc33.'+k);Hub.clear();location.reload();return}
+  if(s==='all'){localStorage.removeItem(memoryKey);localStorage.removeItem('guanchao.sun.avatar.v1');localStorage.removeItem('gc3');localStorage.removeItem('gc3-studio');for(const k of ['installed','interest','feeds'])localStorage.removeItem('gc33.'+k);Hub.clear();location.reload();return}
   prefs.saved=prefs.saved.filter(t=>t.s!==s);if(prefs.criteria){delete prefs.criteria[s];if(prefs.criteria.home)delete prefs.criteria.home.weights[s]}save();await update();sites()
  }catch(e){alert(e.message)}
 }
