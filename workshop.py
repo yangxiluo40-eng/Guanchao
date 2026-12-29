@@ -220,6 +220,15 @@ def route(action,b,db):
         return dict(url=url,regions=regions,scan=remember('scan',(url,groups)))
     if action=='refresh':return refresh(db,key)
     with LOCK,db() as c:
+        if action=='public':
+            result=[]
+            for row in c.execute('SELECT * FROM recipes ORDER BY rowid DESC'):
+                cfg=json.loads(row['config'])
+                if cfg.get('private') is not False or cfg['url']==DEMO:continue
+                rows=[{k:v for k,v in item.items() if k in ('title','url','author','date','heat')}
+                      for item in json.loads(row['items'])]
+                result.append(dict(id=row['id'],name=cfg['name'],stamp=row['last'],error=row['error'],rows=rows))
+            return result
         if action=='list':
             return [dict(id=r['id'],config=json.loads(r['config']),last=r['last'],error=r['error'],count=len(json.loads(r['items']))) for r in c.execute('SELECT * FROM recipes ORDER BY rowid DESC')]
         row=c.execute('SELECT * FROM recipes WHERE id=?',(key,)).fetchone()

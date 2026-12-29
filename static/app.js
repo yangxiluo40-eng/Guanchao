@@ -40,7 +40,7 @@ function logo(s){
  return '<svg class="logo" viewBox="0 0 30 30">'+(logos[s]||`<rect width="30" height="30" rx="7" fill="${c}"/><text x="15" y="22" fill="white" font-weight="bold" text-anchor="middle" font-size="${t?.length>1?16:21}">${t}</text>`)+'</svg>'
 }
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const pages={home:'全网总榜',boards:'平台分榜',rise:'升温榜',mine:'我的信息流',bell:'订阅',saved:'收藏'};
+const pages={home:'全网总榜',boards:'平台分榜',rise:'升温榜',mine:'我的信息流',bell:'订阅中心',saved:'收藏'};
 let platform='all',githubMode='picks',ticket='',siteBusy=false;
 const custom=s=>s.startsWith('custom_');
 const pad=n=>String(n).padStart(2,'0');
@@ -49,7 +49,7 @@ const metric=v=>!v?'':Number(v)>=10000?(Number(v)/10000).toFixed(1).replace(/\.0
 const key=t=>t.s+'|'+t.title;
 let prefs={theme:'light',sub:[],blocked:[],saved:[],notify:false,view:'grid'};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('gc3')))}catch{}
-let page='home',cat='全部',q='',state,sample,isSample,items=[],timer,expanded=new Set(),previous=null,polling=false,pending=false;
+let page='home',cat='全部',q='',state,sample,isSample,items=[],timer,expanded=new Set(),selectedForSubscription,polling=false,pending=false;
 function toast(s){
  const bar=$('#toast');
  if(bar.showPopover&&!bar.matches(':popover-open'))bar.showPopover();
@@ -131,7 +131,6 @@ function contentRows(){
   const rows=current.filter(t=>t.s===id);
   return id==='github'?rows:useBoard(rows,effectiveBoard(id))
  });
- if(page==='bell')current=current.filter(t=>match(t,prefs.sub));
  return current.filter(t=>(cat==='全部'||cat===state.boards[t.s].category)&&(!q||(t.title+' '+state.boards[t.s].name+' '+t.desc+' '+(t.language||'')).toLowerCase().includes(q)))
 }
 const saved=t=>prefs.saved.some(x=>key(x)===key(t));
@@ -183,14 +182,14 @@ function empty(){
   const title=!ready?'等待同一平台的两次成功采集':!comparison.length?'当前条件下没有可对比的条目':riseView!=='rise'?'这一类没有变化记录':comparison.some(t=>t.delta>0)?'有上升条目，但未达到筛选标准':'本次对比没有名次上升';
   return `<article class="empty">${ico('rise')}<h2>${title}</h2><p>${ready?'可以切换到全部对比，查看每条热点前后的名次。':'等本轮结束后再刷新。失败的请求不计入成功次数。'}</p>${ready&&riseView!=='all'?'<button class="btn" data-compare="all">查看全部对比</button>':'<button class="btn" data-do="settings">采集设置</button>'}</article>`
  }
- const text=q?'没有匹配的热点':cat!=='全部'?'这个分类暂时没有内容':page==='saved'?'还没有收藏':page==='bell'?(prefs.sub.length?'当前没有命中关键词的热点':'添加关键词，关注你关心的消息'):page==='rise'?'暂无可比较的上升记录':'暂无榜单数据';
- const hint=page==='rise'?'至少需要两次成功采集。同一平台排名上升的热点会按上升名次排序。':page==='saved'?'点击热点标题，再点「收藏」即可保留。':page==='bell'?'支持中文、英文和短语，命中任一关键词即可。':'可以放宽筛选标准，或检查平台连接状态。';
+ const text=q?'没有匹配的热点':cat!=='全部'?'这个分类暂时没有内容':page==='saved'?'还没有收藏':page==='rise'?'暂无可比较的上升记录':'暂无榜单数据';
+ const hint=page==='rise'?'至少需要两次成功采集。同一平台排名上升的热点会按上升名次排序。':page==='saved'?'点击热点标题，再点「收藏」即可保留。':'可以放宽筛选标准，或检查平台连接状态。';
  return `<article class="empty">${ico(q?'search':pages[page]&&page)}<h2>${text}</h2><p>${q||cat!=='全部'?'试试更短的搜索词或切换到全部分类。':hint}</p>
- <button class="btn" data-do="${q||cat!=='全部'?'clear':page==='bell'?'subscribe':page==='saved'?'back':'settings'}">${q||cat!=='全部'?'清除筛选':page==='bell'?'添加订阅':page==='saved'?'浏览热榜':'采集设置'}</button></article>`
+ <button class="btn" data-do="${q||cat!=='全部'?'clear':page==='saved'?'back':'settings'}">${q||cat!=='全部'?'清除筛选':page==='saved'?'浏览热榜':'采集设置'}</button></article>`
 }
 function render(){
  const now=new Date(), boards=state.boards,ids=state.enabled;
- items=page==='mine'?[]:contentRows();
+ items=page==='mine'||page==='bell'?[]:contentRows();
  if(page==='home'){
   const kept=new Set(combined(items).flatMap(x=>x.cluster));
   items=items.filter(t=>kept.has(t))
@@ -204,20 +203,21 @@ function render(){
  $('nav').innerHTML=Object.entries(pages).map(([p,n])=>`<button data-page="${p}" class="${p===page?'selected':''}">${ico(p)}${n}</button>`).join('');
  $('.date').innerHTML=ico('calendar')+now.getFullYear()+' 年 '+(now.getMonth()+1)+' 月 '+now.getDate()+' 日　星期'+'日一二三四五六'[now.getDay()];
  $('h1').textContent=page==='boards'&&platform!=='all'?boards[platform].name:pages[page];
- document.body.classList.toggle('personal',page==='mine');
- if(page==='mine'){isSample=false;Hub.draw();return}
+ document.body.classList.toggle('personal',page==='mine'||page==='bell');
  $('#switcher').classList.toggle('fixed-bar',page==='boards'&&!!prefs.stickBar);
+ if(page==='mine'){isSample=false;Hub.draw();return}
+ if(page==='bell'){isSample=false;$('.date').innerHTML+=' · 3.5.0-beta';Streams.renderBell();return}
  $('#switcher').innerHTML=page==='boards'?platformBar():'';
  $('.meta').innerHTML=`<span><b>${sources}</b> 个平台</span><em></em><span><b>${items.length}</b> 条${page==='saved'?'收藏':'热点'}</span>${page==='saved'?'':`<em></em><button data-do="settings"><i class="dot ${isSample||hasCache||!latest?'amber':''}"></i>${offline}</button>`}`;
- $('#extra').innerHTML=page==='rise'?compareHeader():page==='bell'?`<div class="chips">${prefs.sub.map((v,i)=>`<button data-remove="${i}" title="移除订阅">${esc(v)} ${ico('close')}</button>`).join('')}<button data-do="subscribe">${ico('plus')} 订阅关键词</button></div>`:'';
+ $('#extra').innerHTML=page==='rise'?compareHeader():'';
  $('.tabs').innerHTML=['全部','综合','社交','视频','科技','国际','自定义'].map(name=>`<button class="${cat===name?'active':''}" data-cat="${name}">${name}</button>`).join('');
  $('.tabs').hidden=page==='boards'&&platform!=='all';
  const adjustable=['home','boards','rise'].includes(page);
  const customOn=adjustable&&isCustom(forCurrent());
  const online=state.edition==='online';
- $('.tools [data-do="sites"]').title=online?'下载自托管版':'网站与隐私';
+
  $('.tools [data-do="settings"]').title=online?'阅读设置':'采集设置';
- $('.date').innerHTML+=' · 3.4.3-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
+ $('.date').innerHTML+=' · 3.5.0-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
  $('.actions').innerHTML=(!online&&!preview&&page==='home'?'<button class="btn" data-work="list">采集工坊</button>':'')+(adjustable?`<button class="btn adjust ${customOn?'filtered':''}" data-do="criteria">${ico('filter')}${customOn?'已自定义':'筛选标准'}</button>`:'')+`<button class="btn ai-hub" data-studio="home">${ico('ai')}插件中心</button>`+(page==='home'?`
  <button class="btn" data-do="sites">${ico('plus')}${online?"下载部署":"添加网站"}</button><button class="btn brief" data-do="brief">${ico('ai')}热点简报</button>`:'')+
  (page==='saved'?`<button data-do="export" class="btn">${ico('download')}导出</button>`:`<button class="btn refresh" data-sync="${page==='boards'?platform:'all'}" ${waiting?'disabled':''}>${ico('sync',waiting?'spin':'')}${waiting?'采集中':'刷新'}</button>`);
@@ -250,13 +250,6 @@ function settings(){
  <p>需要允许通知并保持网页打开。仅提醒新采集的匹配标题。</p>
  <div class="bottom"><button type="button" class="btn" data-do="close">取消</button><button class="btn primary" type="submit">保存设置</button></div></form>`)
 }
-function subscribe(){
- modal('订阅关键词',`<form id="subscribe"><input class="field" placeholder="例如 AI，计算机视觉，武汉" required maxlength="240" name="words">
- <p>用逗号分隔多个词，匹配标题时忽略英文大小写。</p>
- <div class="chips">${['AI','计算机视觉','开源','高铁','马斯克','大学'].map(v=>`<button type="button" data-word="${v}">+ ${v}</button>`).join('')}</div>
- <div class="bottom"><button class="btn primary" type="submit">添加订阅</button></div></form>`);
- $('#subscribe input').focus()
-}
 function brief(){
  const arr=group([...items].sort((a,b)=>a.rank-b.rank));
  const common=arr.filter(x=>x.length>1);
@@ -268,6 +261,7 @@ function brief(){
  <button class="btn ai-hub" data-studio="home">选择条目并处理</button>`)
 }
 async function detail(t){
+ selectedForSubscription=t;
  window.gcDetail=t;
  if(!t)return;
  const b=state.boards[t.s];
@@ -307,25 +301,18 @@ function exportSaved(){
  link.href=URL.createObjectURL(new Blob([JSON.stringify(prefs.saved,null,2)],{type:'application/json'}));
  link.download='观潮收藏.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
-function notify(){
- const now=state.enabled.flatMap(s=>state.boards[s].rows.map(t=>({...t,s})));
- if(previous&&prefs.notify&&window.Notification&&Notification.permission==='granted'){
-  const news=now.filter(t=>!previous.has(key(t))&&match(t,prefs.sub)&&!match(t,prefs.blocked));
-  if(news.length){try{new Notification('观潮 · '+news.length+' 条新订阅消息',{body:news.slice(0,3).map(t=>t.title).join('\n'),tag:'guanchao'})}catch{}}
- }
- previous=new Set(now.map(key))
-}
 async function update(){
  const data=await api('state');
- if(data.version!=='3.4.3-beta'||!['windows','docker'].includes(data.edition)){
-   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.4.3-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
+ if(data.version!=='3.5.0-beta'||!['windows','docker'].includes(data.edition)){
+   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.5.0-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
    return
  }
  if(data.edition==='online'&&prefs.hiddenSources)data.enabled=data.enabled.filter(s=>!prefs.hiddenSources.includes(s));
- if(!state||JSON.stringify(data)!==JSON.stringify(state)){
+ const workChanged=await Streams.sync();
+ if(!state||workChanged||JSON.stringify(data)!==JSON.stringify(state)){
   state=data;Hub.observe();
   const keep=prefs.saved.filter(v=>state.boards[v.s]);if(keep.length!==prefs.saved.length){prefs.saved=keep;save()}
-  notify();render()
+  Streams.notify();render()
  }
  if(pending&&!state.active.length){
   pending=false;
@@ -376,8 +363,6 @@ document.addEventListener('click',async e=>{
   if(dialog.open){if(page==='saved'&&!on)dialog.close();else detail(t)}
   else toast(on?'已加入我的收藏':'已取消收藏')
  }
- if(d.remove!==undefined){prefs.sub.splice(+d.remove,1);save();render()}
- if(d.word){const f=$('#subscribe input');f.value+=(f.value?'，':'')+d.word;f.focus()}
  switch(d.do){
   case 'criteria':editCriteria();break;
   case 'rule':{
@@ -394,7 +379,7 @@ document.addEventListener('click',async e=>{
   case 'settings':settings();break;
   case 'theme':prefs.theme=prefs.theme==='dark'?'light':'dark';theme();save();break;
   case 'close':dialog.close();break;
-  case 'subscribe':subscribe();break;
+  case 'subscribe':Streams.fromItem(selectedForSubscription);break;
   case 'export':exportSaved();break;
  }
  }catch{toast('未完成操作，请检查本地服务')}
@@ -412,10 +397,7 @@ document.addEventListener('submit',async e=>{
   dialog.close();render();toast('筛选标准已保存');return
  }
  if(e.target.id==='siteForm'){await checkSite(f);return}
- if(e.target.id==='subscribe'){
-  const add=words(f.get('words'));if(!add.length)return;
-  prefs.sub=[...new Set([...prefs.sub,...add])];save();dialog.close();navigate('bell')
- }else{
+ if(e.target.id==='settings'){
   const enabled=f.getAll('src'),minutes=Number(f.get('minutes'));
   if(!enabled.length){alert('请至少保留一个平台');return}
 

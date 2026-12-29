@@ -33,7 +33,7 @@ MAX_SITES = 12
 SITE_WORKERS = threading.BoundedSemaphore(2)
 LOCK = threading.RLock()
 CHANGE = threading.Event()
-STATIC = {'/workshop.js':('workshop.js','text/javascript'),'/hub.js':('hub.js','text/javascript'),'/hub.css':('hub.css','text/css'),'/catalog.json':('catalog.json','application/json'),'/sun.png':('sun.png','image/png'),'/assistant.js':('assistant.js','text/javascript'),'/guide.txt':('guide.txt','text/plain'),'/assistant-prompt.txt':('assistant-prompt.txt','text/plain'),'/plugins.js':('plugins.js','text/javascript'),'/criteria.js':('criteria.js','text/javascript'),'/':('index.html','text/html'),'/app.js':('app.js','text/javascript'),
+STATIC = {'/streams.js':('streams.js','text/javascript'),'/workshop.js':('workshop.js','text/javascript'),'/hub.js':('hub.js','text/javascript'),'/hub.css':('hub.css','text/css'),'/catalog.json':('catalog.json','application/json'),'/sun.png':('sun.png','image/png'),'/assistant.js':('assistant.js','text/javascript'),'/guide.txt':('guide.txt','text/plain'),'/assistant-prompt.txt':('assistant-prompt.txt','text/plain'),'/plugins.js':('plugins.js','text/javascript'),'/criteria.js':('criteria.js','text/javascript'),'/':('index.html','text/html'),'/app.js':('app.js','text/javascript'),
           '/style.css':('style.css','text/css'),'/coast.svg':('coast.svg','image/svg+xml'),
           '/mark.svg':('mark.svg','image/svg+xml')}
 
@@ -320,7 +320,7 @@ def state():
                         t['previousRank']=prev.get(t['title'])
                         t['delta']=prev[t['title']]-t['rank'] if t['title'] in prev else 'new'
             boards[s]=dict(**asdict(source),access='fallback' if access.rule(policy,s)['mode']=='account' else 'anonymous',last=last,error=error,stamp=stamp,rows=rows,previousStamp=previous[0] if previous else 0)
-    return dict(boards=boards,active=active,version='3.4.3-beta',edition=EDITION,mode=feed.MODE,projects=json.loads(pool[1]) if pool else [],projectTime=pool[0] if pool else 0,**cfg)
+    return dict(boards=boards,active=active,version='3.5.0-beta',edition=EDITION,mode=feed.MODE,projects=json.loads(pool[1]) if pool else [],projectTime=pool[0] if pool else 0,**cfg)
 
 def history(src,title):
     with db() as c:
@@ -416,7 +416,7 @@ def main():
         threading.Thread(target=workshop.scheduler,args=(db,),daemon=True).start()
         threading.Thread(target=engine.scheduler,args=(db,state),daemon=True).start()
         threading.Thread(target=schedule,daemon=True).start()
-    print('Guanchao 3.4.3-beta '+EDITION+' | '+addr+' | Ctrl+C to stop',flush=True)
+    print('Guanchao 3.5.0-beta '+EDITION+' | '+addr+' | Ctrl+C to stop',flush=True)
     if not args.no_browser and not CONTAINER: webbrowser.open(addr)
     with server:
         try: server.serve_forever()

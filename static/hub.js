@@ -51,34 +51,31 @@ const Hub=(()=>{
    <input type="password" id="token-${s}" class="field" autocomplete="new-password" placeholder="输入新令牌" maxlength="1024">
    <div class="buttons">${btn('bind',info.bindings[s]?'替换绑定':'绑定令牌',s)}${state.edition==='docker'?btn('mount','使用挂载',s):''}${info.bindings[s]?btn('remove','解除绑定',s):''}</div></section>`).join('')+btn('access','返回访问设置'))
  }
- function score(t){
-   let n=interest[t.group]||0;
-   const text=(t.title+' '+(t.desc||'')).toLowerCase();
-   n+=interest.terms.filter(w=>text.includes(w.toLowerCase())).length*25;
-   if(t.group==='public')for(const m of on('ranking'))if(m.config.terms.some(w=>text.includes(w.toLowerCase())))n+=m.config.weight;
-   return n-(t.rank||1)/100
+ function extensions(){
+   return installed.filter(p=>p.on&&['source','parser'].includes(p.m.type)).map(({m})=>({
+     id:'ext:'+m.id,name:m.name,kind:'来源插件',group:'extra',rows:extras[m.id]||[],stamp:extras[m.id]?.[0]?.stamp||0
+   }))
  }
  function publicRows(){
    return state.enabled.filter(s=>!custom(s)).flatMap(s=>state.boards[s].rows.map(t=>({...t,source:s,group:'public',origin:state.boards[s].name+' · '+(state.boards[s].access==='fallback'?'匿名回退':'公共')})))
  }
  function draw(){
-   const rows=[...publicRows(),...privateRows,...Object.values(extras).flat()].filter(t=>!match(t,prefs.blocked)&&(!q||(t.title+' '+t.origin+' '+(t.desc||'')).toLowerCase().includes(q))&&(tab==='all'||t.group===tab));
-   rows.sort((a,b)=>score(b)-score(a));
-   $('.date').textContent='观潮 3.4.3 Beta · 仅本机';
+   const rows=Streams.feed(privateRows,interest,on('ranking'),tab);
+   $('.date').textContent='观潮 3.5.0 Beta · 仅本机';
    $('.meta').textContent=rows.length+' 条内容 · 授权结果不进入公共榜、AI 或扩展';
    $('#switcher').innerHTML='';
-   $('#extra').innerHTML=`<div class="h-tools"><button class="btn" data-work="list">采集工坊</button>${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
+   $('#extra').innerHTML=`<div class="h-tools"><button class="btn" data-stream="sources">来源管理</button><button class="btn" data-work="list">采集工坊</button>${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
    $('.tabs').hidden=false;
-   $('.tabs').innerHTML=Object.entries({all:'综合',public:'公开兴趣',private:'账号内容',extra:'扩展来源'}).map(([k,n])=>btn('tab',n,k,tab===k?'active':'')).join('');
+   $('.tabs').innerHTML=Object.entries({all:'综合',followed:'已订阅',public:'公开榜单',private:'账号内容',extra:'工坊与扩展'}).map(([k,n])=>btn('tab',n,k,tab===k?'active':'')).join('');
    $('.actions').innerHTML=btn('clear','清空本次')+btn('read',fetching?'正在读取…':'读取账号内容','','primary');
    $('#content').className='';
-   $('#content').innerHTML=(notice?`<p class="h-msg" role="status">${esc(notice)}</p>`:'')+(rows.length?`<article class="list">${rows.map(t=>`<div class="line"><div class="lit"><a class="title" href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.title)}</a><div class="subline">${esc(t.origin)} · 本地得分 ${Math.round(score(t))}</div></div></div>`).join('')}</article>`:`<article class="empty"><h2>这里还没有内容</h2><p>可添加兴趣关键词，或在身份与访问中选择账号和栏目，再手动读取。</p>${btn('access','设置访问方式')}</article>`);
-   $('footer').textContent='兴趣词每命中一个加 25 分。来源权重与扩展加分叠加，同分优先原榜靠前的条目。授权内容仅保留在当前页面内存中。'
+   $('#content').innerHTML=(notice?`<p class="h-msg" role="status">${esc(notice)}</p>`:'')+(rows.length?Streams.cards():`<article class="empty"><h2>这里还没有内容</h2><p>${q?'试试清除搜索词。':tab==='followed'?'关注来源或关键词，开启「在我的信息流中优先展示」。':'可以检查来源、恢复隐藏内容，或手动读取已授权的栏目。'}</p>${tab==='followed'?'<button class="btn" data-page="bell">前往订阅中心</button>':btn('taste','兴趣与权重')}</article>`);
+   $('footer').textContent='订阅命中加 40 分，不重复累加。每个兴趣词加 25 分。减少此来源扣 60 分。账号内容仅保留在当前页面内存中。'
  }
  function taste(){
    shell('兴趣与权重',`<label>兴趣关键词，用逗号分隔<input class="field" id="h-terms" maxlength="400" value="${esc(interest.terms.join('，'))}" placeholder="计算机视觉，Python，图像分割"></label>
-   ${Object.entries({public:'公开榜单',private:'账号内容',extra:'扩展来源'}).map(([k,n])=>`<label>${n} · 基础分<input class="field" id="h-${k}" type="number" min="0" max="100" value="${interest[k]}"></label>`).join('')}
-   ${note('范围 0–100。兴趣和权重只影响本页，不改变公共榜。')+btn('saveTaste','保存','','primary')}`)
+   ${Object.entries({public:'公开榜单',private:'账号内容',extra:'工坊与扩展'}).map(([k,n])=>`<label>${n} · 基础分<input class="field" id="h-${k}" type="number" min="0" max="100" value="${interest[k]}"></label>`).join('')}
+   ${Streams.signals()}${note('范围 0–100。兴趣和权重只影响本页，不改变公共榜。')+btn('saveTaste','保存','','primary')}`)
  }
  async function read(){
    if(fetching)return;
@@ -103,7 +100,7 @@ const Hub=(()=>{
        try{
          const data=await api('access/read',{provider,revision:cfg.revision,confirmed:true});
          if(start!==epoch)break;
-         privateRows.push(...data.rows.map(t=>({...t,group:'private',origin:state.boards[provider].name+' · 账号 · '+labels[t.channel]})));
+         privateRows.push(...data.rows.map(t=>({...t,s:'account:'+provider,group:'private',origin:state.boards[provider].name+' · 账号 · '+labels[t.channel]})));
          messages.push(state.boards[provider].name+' '+data.rows.length+' 条',...data.errors)
        }catch(e){messages.push(state.boards[provider].name+' · '+e.message)}
      }
@@ -143,7 +140,7 @@ const Hub=(()=>{
    else document.documentElement.style.removeProperty('--accent')
  }
  function observe(){
-   if(info&&state.accessRevision!==info.config.revision){epoch++;privateRows=[];info=null;notice='访问配置已变化，请重新读取。'}
+   if(info&&state.accessRevision!==info.config.revision){epoch++;Streams.clear();privateRows=[];info=null;notice='访问配置已变化，请重新读取。'}
    const rows=publicRows().filter(t=>!match(t,prefs.blocked));
    for(const m of on('notify')){
      try{
@@ -159,7 +156,7 @@ const Hub=(()=>{
    if(subscribe){feeds=[...new Set([...feeds,url])];save('feeds',feeds)}
    previewList(data)
  }
- function clear(){epoch++;privateRows=[];extras={};notice=''}
+ function clear(){epoch++;Streams.clear();privateRows=[];extras={};notice=''}
  async function guard(m){
    if(m.type==='ai'){
      const ctx=await api('studio');
@@ -201,7 +198,7 @@ const Hub=(()=>{
        for(const k of ['public','private','extra']){
          const n=$('#h-'+k).valueAsNumber;if(!(n>=0&&n<=100))throw Error('请填写 0 到 100 的数字');next[k]=n
        }
-       save('interest',next);interest=next;dialog.close();draw();return
+       Streams.saveSignals();save('interest',next);interest=next;dialog.close();draw();return
      }
      case 'extensions':extensionPanel();return;
      case 'gallery':previewList(await (await fetch('/catalog.json')).json());return;
@@ -237,12 +234,12 @@ const Hub=(()=>{
        const start=epoch;
        const data=await api('ext/read',{manifest:m,confirmed:true});
        if(start!==epoch||!installed.includes(p)||!p.on)return;
-       extras[m.id]=data.map(t=>({...t,group:'extra',origin:m.name+' · 匿名扩展'}));
-       dialog.close();tab='extra';navigate('mine');return
+       extras[m.id]=data.map(t=>({...t,stamp:Math.floor(Date.now()/1000),group:'extra',origin:m.name+' · 匿名扩展'}));
+       Streams.notify();dialog.close();tab='extra';navigate('mine');return
      }
      default:return
    }
-   save('installed',installed);applyTheme();extensionPanel();if(page==='mine')draw()
+   save('installed',installed);applyTheme();extensionPanel();if(page==='mine'||page==='bell')render()
  }
  function report(e){const node=$('#h-error');if(node&&dialog.open){node.textContent=e.message;node.scrollIntoView({block:'nearest'})}else toast(e.message)}
  document.addEventListener('click',async e=>{
@@ -264,5 +261,5 @@ const Hub=(()=>{
  window.addEventListener('pagehide',()=>{clear();if(page==='mine')draw()});
  window.addEventListener('storage',e=>{if(e.key==='gc33.installed'){installed=load('installed',[]);extras={};applyTheme();if(page==='mine')draw()}});
  applyTheme();
- return {draw,observe,prompts,clear,configure:async(provider,mode)=>{info=await api('access/info',{});accessPanel({provider,mode,channel:'stars'})}}
+ return {draw,observe,prompts,clear,extensions,configure:async(provider,mode)=>{info=await api('access/info',{});accessPanel({provider,mode,channel:'stars'})}}
 })();

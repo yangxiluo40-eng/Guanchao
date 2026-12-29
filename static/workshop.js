@@ -49,7 +49,7 @@ const Workshop=(()=>{
    ${input('limit','最多保留 1–50 条',c.limit??20)}
    ${input('include','标题包含任一词',c.include,'逗号分隔')}${input('exclude','排除任一词',c.exclude,'逗号分隔')}
    <label>更新频率<select class="field" id="w-minutes">${[0,15,30,60,360,1440].map(n=>option(n,c.minutes||0,n?n+' 分钟':'仅手动')).join('')}</select></label>
-   <label>数据属性<select class="field" id="w-private">${option('yes',c.private===false?'no':'yes','私人 · 仅本机')}${option('no',c.private===false?'no':'yes','公开 · 允许导出规则')}</select></label></div>
+   <label>数据属性<select class="field" id="w-private">${option('yes',c.private===false?'no':'yes','私人 · 仅本机')}${option('no',c.private===false?'no':'yes','公开 · 加入信息流，可订阅和导出规则')}</select></label></div>
    <label><input type="checkbox" id="w-ai" ${c.ai?'checked':''}> 允许手动用 AI 摘要标题</label>
    ${note('示例与私人规则禁用 AI。公开规则也需每次确认发送。数据保存在本机数据库，同一实例的使用者可见。')}
    <div class="buttons">${btn('source','修改地址')}${btn('preview','预览结果','',true)}</div><div id="w-preview"></div>`);
@@ -125,7 +125,10 @@ const Workshop=(()=>{
    const controls=[b,...document.querySelectorAll('.workshop :enabled:is(button,input,select)')];
    controls.forEach(el=>el.disabled=true);
    if($('#w-error'))$('#w-error').textContent='';
-   try{await act(b.dataset.work,b.dataset.key)}
+   try{
+     await act(b.dataset.work,b.dataset.key);
+     if(['save','refresh','delete'].includes(b.dataset.work))await update()
+   }
    catch(err){const el=$('#w-error');if(el){el.textContent=err.message;el.scrollIntoView({block:'nearest'})}else toast(err.message)}
    finally{controls.forEach(el=>el.disabled=false)}
  });

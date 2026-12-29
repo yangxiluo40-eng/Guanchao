@@ -41,6 +41,26 @@ class Workshop(unittest.TestCase):
         self.call('delete',id=key)
         self.assertEqual(self.call('list'),[])
 
+    def test_public_subscription_sources(self):
+        self.c.update(private=False)
+        self.save()
+        self.assertEqual(self.call('public'),[])  # demonstration feed stays separate
+        self.c.update(private=True,url='https://example.org/personal/list')
+        with patch.object(w,'fetch',return_value=w.fetch(w.DEMO)):
+            self.scan=self.call('detect',url=self.c['url'])
+            key=self.save()
+        self.assertEqual(self.call('public'),[])
+        self.c.update(private=False)
+        self.call('save',id=key,ticket=self.preview(key)['ticket'])
+        entry,=self.call('public')
+        self.assertEqual(set(entry),{'id','name','stamp','error','rows'})
+        self.assertEqual(entry['id'],key)
+        self.assertEqual(len(entry['rows']),1)
+        self.assertNotIn('private name',json.dumps(server.state()))
+        self.c.update(private=True)
+        self.call('save',id=key,ticket=self.preview(key)['ticket'])
+        self.assertEqual(self.call('public'),[])
+
     def test_share(self):
         self.c.update(private=False,url='https://example.org/personal/list')
         with patch.object(w,'fetch',return_value=w.fetch(w.DEMO)):
