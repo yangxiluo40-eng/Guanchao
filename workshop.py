@@ -4,10 +4,10 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree as ET
 from public_sites import normalize, read_page, HTML_TYPES, SLOTS, Rejected
-from extensions import remote, check
+from extensions import check
 
 DEMO='https://example.org/guanchao-demo'
-FIELDS=('title','url','author','date','heat')
+FIELDS=('title','url','author','date','heat','image')
 SAMPLES=['潮汐观测站开放数据','沿海城市的夜间灯光','本周开源项目精选']
 LOCK=threading.RLock()
 CACHE={}
@@ -17,9 +17,12 @@ def setup(c):
     c.execute('CREATE TABLE IF NOT EXISTS recipes(id TEXT PRIMARY KEY, config TEXT, items TEXT, last INTEGER, attempt INTEGER, error TEXT, rev TEXT)')
 
 def address(url):
-    if isinstance(url,str) and url.endswith('.json'):
-        return normalize(url[:-5]+'.manifest')[:-9]+'.json'
-    return normalize(url)
+    return normalize(url,allow_json=True)
+
+class Groups(dict):
+    def __init__(self,rows,kind,**meta):
+        super().__init__(rows)
+        self.meta=dict(kind=kind,**meta)
 
 class Cards(HTMLParser):
     def __init__(self):
@@ -27,12 +30,22 @@ class Cards(HTMLParser):
         self.stack=[]
         self.groups={}
         self.count=0
+        self.scripts=False
+        self.login=False
+        self.feeds=[]
 
     def handle_starttag(self,tag,attrs):
         if not re.fullmatch(r'[a-z0-9-]{1,50}',tag):return
+        a=dict(attrs)
+        if tag=='script':self.scripts=True
+        if tag=='input' and (a.get('type') or '').lower()=='password':self.login=True
+        if tag=='link' and a.get('type') in ('application/rss+xml','application/atom+xml') and a.get('href'):
+            self.feeds.append(a['href'])
+        if tag=='img' and a.get('src'):
+            for frame in self.stack[-8:]:
+                if frame[4] is not None:frame[4].setdefault('image',a['src'][:500])
         if tag in 'area base br col embed hr img input link meta param source track wbr'.split():return
         check(len(self.stack)<100,'网页嵌套过深')
-        a=dict(attrs)
         cls=(a.get('class') or '').split()
         key='.'+cls[0] if cls and re.fullmatch(r'[\w-]{1,40}',cls[0]) else ''
         block=tag in ('article','li','tr','section','a') or tag=='div' and key
@@ -51,7 +64,7 @@ class Cards(HTMLParser):
             for parent in self.stack[-8:]+[(None,None,None,None,row,None)]:
                 r=parent[4]
                 if r is None or len(r)>35:continue
-                if t=='a' and href and value and 'href' not in r:r.update(a=value,href=href[:800])
+                if t=='a' and href and (value or 'image' in r) and 'href' not in r:r.update(a=value,href=href[:800])
                 if dt:r.setdefault('datetime',dt[:80])
                 if value:
                     r.setdefault(t,value)
@@ -73,6 +86,7 @@ def structured(body):
         row={}
         for field in item:
             key=field.tag.split('}')[-1]
+            if key in ('thumbnail','enclosure','content') and field.get('url'):row.setdefault('image',field.get('url')[:500])
             if key in ('link','title','author','creator','published','updated','pubDate'):
                 row.setdefault(key,(field.get('href') or ''.join(field.itertext())).strip()[:500])
         rows.append(row)
@@ -101,16 +115,31 @@ def fetch(url):
     try:
         if url==DEMO:
             body=''.join(f'<article><a href="/news/{i}">{s}</a><span class="author">观潮编辑部</span><time>周{i+1}</time><b class="heat">{930-i*128}</b></article>' for i,s in enumerate(SAMPLES))
-        elif url.endswith('.json'):return json_groups(remote(url,524288))
         else:
-            mime,body=read_page(url)
-            if mime not in HTML_TYPES:return structured(body)
+            mime,body=read_page(url,workshop=True)
+            if mime=='application/json':
+                groups=json_groups(body)
+                check(groups,'JSON 中没有对象列表。请核对公开接口，确认返回了数据数组。')
+                return Groups(groups,'JSON',mime=mime)
+            if mime not in HTML_TYPES:
+                groups=structured(body)
+                check(groups.get('feed'),'XML 中没有文章，请检查 RSS 或 Atom 地址。')
+                return Groups(groups,'RSS / Atom',mime=mime)
         parser=Cards()
         parser.feed(body)
         parser.close()
-        return parser.groups
+        feeds=[]
+        for link in parser.feeds[:6]:
+            try:
+                target=address(urljoin(url,link))
+                if urlsplit(target).hostname==urlsplit(url).hostname:feeds.append(target)
+            except Rejected:continue
+        return Groups(parser.groups,'HTML',feeds=feeds,login=parser.login,scripts=parser.scripts)
     except Rejected:raise
-    except Exception:raise Rejected('读取失败，请检查网络、网站格式和公开访问权限。') from None
+    except (json.JSONDecodeError,RecursionError):raise Rejected('JSON 解析失败。请核对返回内容是否为完整的数据列表。') from None
+    except ET.ParseError:raise Rejected('XML 解析失败，请检查订阅地址是否完整。') from None
+    except OSError:raise Rejected('域名解析或连接失败。请核对域名和本机网络。') from None
+    except Exception:raise Rejected('页面结构解析失败，请改用浏览器读取或其他公开列表。') from None
     finally:SLOTS.release()
 
 def schema(groups):
@@ -118,9 +147,9 @@ def schema(groups):
     for region,rows in groups.items():
         if not rows:continue
         keys=list(dict.fromkeys(k for row in rows[:8] for k in row))[:45]
-        suggestions=['title h2 h3 .title a name','href link url html_url','.author author creator user','datetime time date pubDate published updated','.heat heat score points']
+        suggestions=['title h2 h3 .title a name','href link url html_url','.author author creator user','datetime time date pubDate published updated','.heat heat score points','image thumbnail cover img']
         mapping={f:next((k for k in s.split() if k in keys),'') for f,s in zip(FIELDS,suggestions)}
-        result.append(dict(region=region,count=len(rows),keys=keys,mapping=mapping,sample={k:v[:90] for k,v in rows[0].items()}))
+        result.append(dict(region=region,count=len(rows),keys=keys,mapping=mapping,examples=[{k:v[:100] for k,v in row.items()} for row in rows[:3]],sample={k:v[:90] for k,v in rows[0].items()}))
     check(result,'未找到列表。请改用静态文章列表、RSS、Atom 或公开 .json 地址。')
     return sorted(result,key=lambda r:(r['count']<2,r['region']=='a',-sum(map(bool,r['mapping'].values()))))[:24]
 
@@ -128,7 +157,7 @@ def shape(c):
     check(type(c)==dict and set(c)=={'url','region','mapping'})
     check(address(c['url'])==c['url'] and isinstance(c['region'],str) and re.fullmatch(r'[\w.$-]{1,150}',c['region']))
     m=c['mapping']
-    check(type(m)==dict and set(m)==set(FIELDS) and m['title'] and m['url'] and all(isinstance(v,str) and re.fullmatch(r'[\w.-]{0,52}',v) for v in m.values()),'请选择标题和链接字段。')
+    check(type(m)==dict and set(m) in (set(FIELDS),set(FIELDS[:-1])) and m['title'] and m['url'] and all(isinstance(v,str) and re.fullmatch(r'[\w.-]{0,52}',v) for v in m.values()),'请选择标题和链接字段。')
 
 def validate_share(m):
     c=m['config']
@@ -161,6 +190,9 @@ def extract(c,groups):
         seen.add(url)
         valid+=1
         if c['include'].strip() and not matches('include',r['title']) or matches('exclude',r['title']):continue
+        if r.get('image'):
+            try:r['image']=normalize(urljoin(c['url'],r['image']),article=True,allow_image=True)
+            except Rejected:r['image']=''
         r['url']=url
         rows.append(r)
         if len(rows)>=c['limit']:break
@@ -213,11 +245,22 @@ def scheduler(db):
 def route(action,b,db):
     key=b.get('id','')
     check(isinstance(key,str))
-    if action=='detect':
-        url=address(b['url'])
-        groups=fetch(url)
-        regions=schema(groups)
-        return dict(url=url,regions=regions,scan=remember('scan',(url,groups)))
+    if action in ('detect','inspect'):
+        meta={}
+        stage='网址检查'
+        try:
+            url=address(b['url'])
+            stage='匿名请求与格式识别'
+            groups=fetch(url)
+            meta=getattr(groups,'meta',{})
+            stage='内容区域'
+            if not groups and meta.get('login'):raise Rejected('检测到登录表单，未发现公开列表。请在原站登录后按次授权。')
+            if not groups and meta.get('scripts'):raise Rejected('页面包含脚本，静态内容中没有文章列表。可尝试浏览器渲染。')
+            regions=schema(groups)
+            return dict(url=url,regions=regions,meta=meta,scan=remember('scan',(url,groups)))
+        except Rejected as e:
+            if action=='detect':raise
+            return dict(error=str(e),stage=stage,meta=meta)
     if action=='refresh':return refresh(db,key)
     with LOCK,db() as c:
         if action=='public':

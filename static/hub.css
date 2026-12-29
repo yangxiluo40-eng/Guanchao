@@ -85,3 +85,21 @@ dialog:has(.hub){max-width:min(660px,94vw)}
 .h-binding[data-status=ok]{color:#23836e}
 .h-binding:is([data-status=missing],[data-status=expired],[data-status=error]){color:var(--accent)}
 #h-pending{margin-right:auto}
+
+#gc-reader{max-width:min(650px,94vw)}
+.r-body{overflow:auto;max-height:calc(86dvh - 66px);padding:16px 22px 26px;font-size:14px}
+.r-row{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.r-row input{width:17px;height:17px;flex:none;accent-color:var(--navy)}
+.r-row small,.sc-source p{display:block;color:var(--muted);font-size:12px;margin:3px 0}
+#gc-reader [hidden],#h-sites [hidden]{display:none}
+
+.workshop [hidden]{display:none}
+.w-examples{padding:13px;border-radius:12px;background:var(--tint);margin:14px 0}
+.w-example{display:flex;gap:6px;overflow:auto;padding:5px 0}
+.w-example button{flex:none;display:block;max-width:220px;overflow:hidden;text-align:left;text-overflow:ellipsis;white-space:nowrap;padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:13px}
+.w-example button:hover,.w-example button:focus{border-color:var(--accent)}
+.w-example small{display:block;color:var(--muted);font-size:11px}
+#w-assist{background:var(--tint);border-radius:12px;padding:14px;margin:15px 0}
+#w-assist .field,#w-access{display:block;margin:8px 0}
+#w-mode small,#w-advice{font-size:13px;color:var(--muted)}
+.workshop [data-work=feed]{max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto}

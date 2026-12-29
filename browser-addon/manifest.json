@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "观潮 · 本页授权",
+  "version": "3.6.0",
+  "description": "仅在点击后预览当前页面的链接，按次转入本机观潮。",
+  "permissions": ["activeTab","scripting","storage","alarms"],
+  "background": {"service_worker":"expire.js"},
+  "action": {"default_popup":"popup.html"}
+}

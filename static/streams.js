@@ -123,7 +123,7 @@ const Streams=(()=>{
  }
  function sourceManager(){
    const ss=sources();
-   modal('来源管理',`<div class="hub"><div class="buttons"><button class="btn primary" data-do="sites">添加或管理网站</button><button class="btn" data-work="list">采集工坊</button><button class="btn" data-hub="extensions">扩展中心</button><button class="btn" data-do="settings">采集设置</button></div>
+   modal('来源管理',`<div class="hub"><div class="buttons"><button class="btn primary" data-work="new">添加网站</button><button class="btn" data-do="sites">管理分榜网站</button><button class="btn" data-work="list">采集工坊</button><button class="btn" data-hub="extensions">扩展中心</button><button class="btn" data-do="settings">采集设置</button></div>
    ${note('这里列出可订阅的公开来源。私人规则和账号内容不会进入订阅。')}
    ${[...new Set(ss.map(x=>x.kind))].map(kind=>`<h3>${kind}</h3>${ss.filter(x=>x.kind===kind).map(x=>`<div class="sc-source"><div><b>${esc(x.name)}</b>${note([sourceLabel(x),x.stamp?when(x.stamp,true):''].filter(Boolean).join(' · '))}</div>${button('follow','订阅',x.id)}</div>`).join('')}`).join('')}</div>`)
  }

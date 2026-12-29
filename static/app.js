@@ -206,7 +206,7 @@ function render(){
  document.body.classList.toggle('personal',page==='mine'||page==='bell');
  $('#switcher').classList.toggle('fixed-bar',page==='boards'&&!!prefs.stickBar);
  if(page==='mine'){isSample=false;Hub.draw();return}
- if(page==='bell'){isSample=false;$('.date').innerHTML+=' · 3.5.1-beta';Streams.renderBell();return}
+ if(page==='bell'){isSample=false;$('.date').innerHTML+=' · 3.6.0-beta';Streams.renderBell();return}
  $('#switcher').innerHTML=page==='boards'?platformBar():'';
  $('.meta').innerHTML=`<span><b>${sources}</b> 个平台</span><em></em><span><b>${items.length}</b> 条${page==='saved'?'收藏':'热点'}</span>${page==='saved'?'':`<em></em><button data-do="settings"><i class="dot ${isSample||hasCache||!latest?'amber':''}"></i>${offline}</button>`}`;
  $('#extra').innerHTML=page==='rise'?compareHeader():'';
@@ -217,9 +217,9 @@ function render(){
  const online=state.edition==='online';
 
  $('.tools [data-do="settings"]').title=online?'阅读设置':'采集设置';
- $('.date').innerHTML+=' · 3.5.1-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
+ $('.date').innerHTML+=' · 3.6.0-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
  $('.actions').innerHTML=(!online&&!preview&&page==='home'?'<button class="btn" data-work="list">采集工坊</button>':'')+(adjustable?`<button class="btn adjust ${customOn?'filtered':''}" data-do="criteria">${ico('filter')}${customOn?'已自定义':'筛选标准'}</button>`:'')+`<button class="btn ai-hub" data-studio="home">${ico('ai')}插件中心</button>`+(page==='home'?`
- <button class="btn" data-do="sites">${ico('plus')}${online?"下载部署":"添加网站"}</button><button class="btn brief" data-do="brief">${ico('ai')}热点简报</button>`:'')+
+ <button class="btn" data-do="${online?'sites':'addSite'}">${ico('plus')}${online?"下载部署":"添加网站"}</button><button class="btn brief" data-do="brief">${ico('ai')}热点简报</button>`:'')+
  (page==='saved'?`<button data-do="export" class="btn">${ico('download')}导出</button>`:`<button class="btn refresh" data-sync="${page==='boards'?platform:'all'}" ${waiting?'disabled':''}>${ico('sync',waiting?'spin':'')}${waiting?'采集中':'刷新'}</button>`);
  $('#content').className=items.length&&grid?'grid':'';
  if(page==='home')$('#content').innerHTML=totalBoard();
@@ -303,8 +303,8 @@ function exportSaved(){
 }
 async function update(){
  const data=await api('state');
- if(data.version!=='3.5.1-beta'||!['windows','docker'].includes(data.edition)){
-   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.5.1-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
+ if(data.version!=='3.6.0-beta'||!['windows','docker'].includes(data.edition)){
+   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.6.0-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
    return
  }
  if(data.edition==='online'&&prefs.hiddenSources)data.enabled=data.enabled.filter(s=>!prefs.hiddenSources.includes(s));
@@ -370,7 +370,7 @@ document.addEventListener('click',async e=>{
    modal('总榜怎么排',`<p>纳入最近 ${c.hours} 小时采集过的来源，要求至少 ${c.sites} 个站点。基础分为 100 除以名次的平方根，再乘以各自平台权重。</p><p>相近标题合并后，取最高分，加上最多四个其他来源各自分数的 ${c.bonus}%。同一自定义域名在一个话题里只计一次。分数用于排序，不表示新闻真实性或阅读人数。</p><button class="btn" data-do="criteria">调整筛选标准</button>`);break
   }
   case 'sites':sites();break;
-  case 'addSite':siteForm();break;
+  case 'addSite':Workshop.start();break;
   case 'confirmSite':await confirmSite();break;
   case 'purge':await removeSite('all');break;
   case 'clear': navigate(page);break;
@@ -469,7 +469,7 @@ function boardOrder(includeHidden=false){
  return visible.length||includeHidden?visible:state.enabled.slice(0,1)
 }
 function platformBar(){
- return `<div class="platforms"><button data-platform="all" class="${platform==='all'?'active':''}">全部分榜</button>${boardOrder().map(s=>`<button draggable="true" data-board="${s}" data-platform="${s}" title="拖动排序 · ${esc(state.boards[s].name)}" class="${s===platform?'active':''}">${logo(s)}<span>${(prefs.pinned||[]).includes(s)?'★ ':''}${esc(state.boards[s].name)}</span></button>`).join('')}<button data-layout="manage">管理栏目</button><button data-layout="sticky">${prefs.stickBar?"取消固定":"固定栏"}</button><button data-do="sites">${ico('plus')}添加网站</button></div>`
+ return `<div class="platforms"><button data-platform="all" class="${platform==='all'?'active':''}">全部分榜</button>${boardOrder().map(s=>`<button draggable="true" data-board="${s}" data-platform="${s}" title="拖动排序 · ${esc(state.boards[s].name)}" class="${s===platform?'active':''}">${logo(s)}<span>${(prefs.pinned||[]).includes(s)?'★ ':''}${esc(state.boards[s].name)}</span></button>`).join('')}<button data-layout="manage">管理栏目</button><button data-layout="sticky">${prefs.stickBar?"取消固定":"固定栏"}</button><button data-do="addSite">${ico('plus')}添加网站</button></div>`
 }
 function manageBoards(){
  const y=$('#panel').scrollTop;
@@ -574,10 +574,10 @@ function sites(){
  <h3>清理数据</h3><p>删除全部采集记录、自定义来源、此浏览器的观潮设置、收藏、插件设置、后台任务及服务调用记录，并关闭定时采集。每日额度计数保留。已导出文件和浏览器历史需另行管理。</p>
  <button class="btn danger" data-do="purge">清除本地数据</button>`)
 }
-function siteForm(){
+function siteForm(url=''){
  discardTicket();
  modal('添加公开网站',`<form id="siteForm"><label for="address">网站或订阅地址</label>
- <input class="field" id="address" type="url" name="url" required maxlength="1536" placeholder="https://example.org/feed.xml" autocomplete="off" spellcheck="false">
+ <input class="field" id="address" value="${esc(url)}" type="url" name="url" required maxlength="1536" placeholder="https://example.org/feed.xml" autocomplete="off" spellcheck="false">
  <p>请填写公开网页或 RSS / Atom 的最终地址，不接受私有链接、IP、参数、附件和登录页面。网页必须含至少三个同域文章链接。</p>
  <label class="consent"><input type="checkbox" name="direct" required>我了解验证及后续采集会直连此域名，不使用浏览器登录状态或系统 HTTP 代理。网站可见出口 IP。</label>
  <div class="buttons"><button type="button" class="btn" data-do="sites">返回</button><button class="btn primary" type="submit">验证并预览</button></div>
@@ -619,7 +619,7 @@ async function removeSite(s){
  if(!confirm(s==='all'?'确定清除采集数据、本地账号绑定、扩展、兴趣与浏览器偏好并关闭自动采集？外部令牌、挂载文件和模型凭据须单独管理。此操作无法撤销。':'移除此网站及其采集记录和收藏？'))return;
  try{
   if(!preview)await api('purge',{source:s});
-  if(s==='all'){localStorage.removeItem(memoryKey);localStorage.removeItem('guanchao.sun.avatar.v1');localStorage.removeItem('gc3');localStorage.removeItem('gc3-studio');for(const k of ['installed','interest','feeds'])localStorage.removeItem('gc33.'+k);Hub.clear();location.reload();return}
+  if(s==='all'){for(const k of Object.keys(localStorage))if(k.startsWith('gc36.browser.'))localStorage.removeItem(k);localStorage.removeItem(memoryKey);localStorage.removeItem('guanchao.sun.avatar.v1');localStorage.removeItem('gc3');localStorage.removeItem('gc3-studio');for(const k of ['installed','interest','feeds'])localStorage.removeItem('gc33.'+k);Hub.clear();location.reload();return}
   prefs.saved=prefs.saved.filter(t=>t.s!==s);if(prefs.criteria){delete prefs.criteria[s];if(prefs.criteria.home)delete prefs.criteria.home.weights[s]}save();await update();sites()
  }catch(e){alert(e.message)}
 }

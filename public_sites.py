@@ -23,7 +23,7 @@ BAD_EXT=re.compile(r'\.(?:exe|zip|apk|rar|7z|cmd|bat|msi|iso|pdf|docx?|xlsx?|jpg
 class Rejected(ValueError):
     pass
 
-def normalize(address,article=False):
+def normalize(address,article=False,*,allow_json=False,allow_image=False):
     if not isinstance(address,str) or not address or len(address)>1536 or re.search(r'[\x00-\x20\x7f\\]',address):
         raise Rejected('请输入完整网址，不能包含空格或反斜杠。')
     try:
@@ -43,7 +43,7 @@ def normalize(address,article=False):
     if not article and ('?' in address or '#' in address):
         raise Rejected('请去掉问号、锚点及其后的内容，避免提交个人参数。')
     path=urls.unquote(u.path)
-    if BAD_EXT.search(path) or re.search(r'[\x00-\x1f\x7f\\]',path):
+    if (BAD_EXT.search(path) and not (allow_json and path.lower().endswith(".json")) and not (allow_image and path.lower().endswith((".jpg",".jpeg",".png",".webp",".gif")))) or re.search(r'[\x00-\x1f\x7f\\]',path):
         raise Rejected('请使用网页或 RSS/Atom 订阅地址，不能是下载文件。')
     if not article and (re.search(r'(?i)(?:token|session|password|api[_-]?key|auth|secret)[=_/-]',path) or
                         re.search(r'[a-zA-Z0-9_-]{40,}',path)):
@@ -81,23 +81,26 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raw.close()
             raise
 
-def read_page(address):
-    u=urls.urlsplit(normalize(address))
+def read_page(address,*,workshop=False):
+    u=urls.urlsplit(normalize(address,allow_json=workshop))
     addresses=public_ips(u.hostname)
     for family,sa in addresses[:2]:
         conn=PinnedHTTPS(u.hostname,family,sa)
         try:
             conn.request('GET',u.path,headers={'User-Agent':'Guanchao/2.0 (personal feed reader)',
-                'Accept':'text/html,application/rss+xml,application/atom+xml,application/xml,text/xml',
+                'Accept':'text/html,application/rss+xml,application/atom+xml,application/xml,text/xml'+(',application/json,text/plain' if workshop else ''),
                 'Accept-Encoding':'identity','Connection':'close'})
             r=conn.getresponse()
             if 300<=r.status<400:raise Rejected('网站要求跳转。请在浏览器核实后填写最终 HTTPS 地址。')
+            if r.status in (401,403):raise Rejected(f'HTTP {r.status} · 网站要求授权或拒绝直连。请在原站核实访问权限，或使用已支持的授权方式。')
+            if r.status==429:raise Rejected('HTTP 429 · 访问过于频繁。请降低频率，等待平台允许后再试。')
             if r.status!=200:raise Rejected('网站返回 HTTP '+str(r.status)+'，无法读取。')
-            if (not r.getheader('Content-Type') or r.getheader('Content-Disposition') or
-                r.getheader('Content-Encoding','identity').lower()!='identity'):
-                raise Rejected('响应不是可直接阅读的公开网页或订阅源。')
-            mime=r.headers.get_content_type()
-            if mime not in HTML_TYPES|XML_TYPES:raise Rejected('不支持此内容类型，只接受 HTML、RSS 或 Atom。')
+            if r.getheader('Content-Disposition'):raise Rejected('返回了下载附件。请填写内容列表页面。')
+            if r.getheader('Content-Encoding','identity').lower()!='identity':raise Rejected('站点返回压缩数据。请尝试浏览器读取。')
+            mime=r.headers.get_content_type() if r.getheader('Content-Type') else ''
+            flexible=workshop and (mime in ('','text/plain','application/json','application/octet-stream','text/json') or mime.endswith('+json'))
+            if mime not in HTML_TYPES|XML_TYPES and not flexible:
+                raise Rejected('返回类型 '+(mime[:70] or '未知')+'，请换用网页或订阅源。JSON 请使用采集工坊。')
             if r.length is not None and r.length>LIMIT:raise Rejected('网页超过 2 MB 限制。')
             raw=bytearray()
             until=time.monotonic()+8
@@ -112,6 +115,13 @@ def read_page(address):
                 raise Rejected('网站编码暂不支持。')
             body=raw.decode('gb18030' if charset in ('gbk','gb2312') else charset,'replace').lstrip('\ufeff')
             if '\0' in body:raise Rejected('响应包含二进制内容。')
+            if workshop:
+                head=body.lstrip()[:600].lower()
+                if not head:raise Rejected('响应为空，请检查原站是否提供公开内容。')
+                if head.startswith(('[','{')):mime='application/json'
+                elif re.match(r'^(?:<\?xml[^>]*>\s*)?<(?:feed|rss|rdf:rdf)\b',head):mime='application/xml'
+                elif re.search(r'<(?:!doctype html|html|body|article|div|ul|main|a|script)\b',head):mime='text/html'
+                elif flexible:raise Rejected('返回类型 '+(mime[:70] or '未声明')+'，未识别到 HTML、订阅源或 JSON。请在浏览器核对实际页面。')
             return mime,body
         except ssl.SSLError:raise Rejected('HTTPS 证书校验失败，已拒绝。') from None
         except (OSError,http.client.HTTPException):continue

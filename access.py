@@ -1,5 +1,6 @@
 """Platform credentials never enter the public state, plugin runtime or AI job inputs."""
 import http.client
+import html
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,8 @@ from public_sites import Rejected
 
 MODES=('anonymous','account','mixed')
 PROVIDERS={
+    'v2ex':('www.v2ex.com','www.v2ex.com',{
+        'notifications':('我的提醒','/api/v2/notifications')}),
     'github':('api.github.com','github.com',{
         'public':('公共高星项目','/search/repositories?q=stars:%3E1000+is:public&sort=stars&per_page=30'),
         'stars':('我的星标','/user/starred?per_page=30'),
@@ -110,7 +113,7 @@ def fetch(s,channel,token):
     conn=http.client.HTTPSConnection(host,timeout=12)
     try:
         headers={'User-Agent':'Guanchao/3.4','Accept':'application/json'}
-        if s=='github':headers['Authorization']='Bearer '+token
+        if s in ('github','v2ex'):headers['Authorization']='Bearer '+token
         else:headers['PRIVATE-TOKEN']=token
         conn.request('GET',channels[channel][1],headers=headers)
         r=conn.getresponse()
@@ -119,6 +122,18 @@ def fetch(s,channel,token):
         raw=r.read(4000001)
         require(len(raw)<=4000000,'返回内容过大')
         data=json.loads(raw)
+        if s=='v2ex':
+            entries=data.get('result') if isinstance(data,dict) else data
+            require(isinstance(entries,list),'未识别到 V2EX 提醒列表，请检查令牌和接口。')
+            rows=[]
+            for item in entries[:30]:
+                if not isinstance(item,dict):continue
+                caption=item.get('text') or item.get('payload') or item.get('payload_rendered') or ''
+                title=' '.join(html.unescape(re.sub('<[^>]*>',' ',str(caption))).split())[:200]
+                if not title:continue
+                rows.append(dict(title=title,url='https://www.v2ex.com/notifications',desc='',channel=channel,source=s))
+            require(not entries or rows,'V2EX 提醒字段已变化，请更新适配器。')
+            return rows,'ok',''
         if s=='github' and channel=='public':data=data.get('items')
         require(type(data) is list,'平台格式已变化')
         rows=[]
@@ -191,7 +206,7 @@ def route(action,b,db,sites,active,lock,change):
             v=rule(cfg,s)
             require(v['mode']!='anonymous','匿名模式不发送令牌')
             channels=list(v['private'])
-            if v['mode']=='account' and v['public']:channels.insert(0,'public')
+            if v['mode']=='account' and v['public'] and 'public' in PROVIDERS[s][2]:channels.insert(0,'public')
             require(channels,'未勾选授权内容')
             record=c.execute('SELECT ref,state FROM bindings WHERE provider=?',(s,)).fetchone()
             require(record and record[1]!='expired','请先绑定有效令牌')

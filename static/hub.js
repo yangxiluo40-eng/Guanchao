@@ -3,7 +3,7 @@ const Hub=(()=>{
  const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('gc33.'+k))??d}catch{return d}};
  const save=(k,v)=>localStorage.setItem('gc33.'+k,JSON.stringify(v));
  const modes={anonymous:'匿名访问',account:'账号授权访问',mixed:'混合访问'};
- const labels={stars:'星标',watch:'订阅',member:'参与项目',public:'授权 · 公开项目'};
+ const labels={notifications:'我的提醒',stars:'星标',watch:'订阅',member:'参与项目',public:'授权 · 公开项目'};
  const kinds={recipe:'工坊规则',source:'公开来源',parser:'JSON 解析',identity:'授权预设',ranking:'兴趣排序',ai:'AI 指令',theme:'主题配色',notify:'桌面提醒'};
  const btn=(k,t,id='',c='')=>`<button type="button" class="btn ${c}" data-hub="${k}" data-ref="${esc(id)}">${esc(t)}</button>`;
  const checked=x=>x?'checked':'';
@@ -16,7 +16,7 @@ const Hub=(()=>{
  function shell(title,html){modal(title,`<div class="hub">${html}<p id="h-error" role="alert"></p></div>`)}
  function credentialCard(s,record){
    const name=esc(state.boards[s].name),github=s==='github';
-   const link=github?'https://github.com/settings/personal-access-tokens':'https://gitlab.com/-/user_settings/personal_access_tokens';
+   const link=s==='v2ex'?'https://www.v2ex.com/help/personal-access-token':github?'https://github.com/settings/personal-access-tokens':'https://gitlab.com/-/user_settings/personal_access_tokens';
    const status={ok:'已读取',pending:'已绑定，待读取',missing:'需重新绑定',expired:'授权失效',error:'请检查权限'};
    const binding=record?status[record.status]+(record.mount?' · 挂载':'')+(record.expires?' · '+record.expires:''):'尚未绑定';
    return `<div class="h-credential">
@@ -25,8 +25,8 @@ const Hub=(()=>{
        <div class="h-split"><label for="token-${s}">个人访问令牌</label><a target="_blank" rel="noopener noreferrer" href="${link}">平台令牌设置 ↗</a></div>
        <input type="password" id="token-${s}" class="field" autocomplete="new-password" spellcheck="false" autocapitalize="off" maxlength="1024"
          placeholder="${record?'填入新令牌替换，留空保留原绑定':'粘贴 '+name+' 的访问令牌'}" aria-describedby="hint-${s}">
-       <small id="hint-${s}">${github?'仅读取时发给 api.github.com。按栏目选只读权限。':'仅读取时发给 gitlab.com。建议使用 read_api。'}${info.windows?'保存在 Windows 凭据管理器。':'手填令牌仅在本次服务运行期间有效。'}</small>
-       ${state.edition==='docker'?'<label><input type="checkbox" name="mount"> 使用挂载文件</label>':''}
+       <small id="hint-${s}">${s==='v2ex'?'只向 www.v2ex.com 请求个人提醒。':github?'仅读取时发给 api.github.com。按栏目选只读权限。':'仅读取时发给 gitlab.com。建议使用 read_api。'}${info.windows?'保存在 Windows 凭据管理器。':'手填令牌仅在本次服务运行期间有效。'}</small>
+       ${state.edition==='docker'&&s!=='v2ex'?'<label><input type="checkbox" name="mount"> 使用挂载文件</label>':''}
      </div>
      ${record?'<label><input type="checkbox" name="remove"> 保存时解除本机绑定</label>':''}
    </div>`
@@ -35,12 +35,15 @@ const Hub=(()=>{
    const cfg=info.config;
    const keys=Object.keys(state.boards).sort((a,b)=>Number(!!info.providers[b])-Number(!!info.providers[a]));
    shell('身份与访问',`<label>默认访问模式<select class="field" id="h-default">${options(modes,cfg.default)}</select></label>
-   ${note('在下方平台选择「账号授权访问」或「混合访问」，即可填写个人令牌。请勿输入登录密码或 Cookie。账号内容仅在你确认读取后获取。')}
+   ${note('所有平台均可按次授权读取浏览器中的链接。GitHub、GitLab 和 V2EX 另支持平台令牌。请勿填写密码或 Cookie。')}
    <div id="h-sites" data-revision="${cfg.revision}">${keys.map(s=>{
      const v={...(cfg.sites[s]||{mode:'inherit',public:true,private:[],fallback:false})},p=info.providers[s];
-     if(preset?.provider===s){v.mode=preset.mode||'mixed';v.private=[preset.channel]}
+     if(preset?.provider===s){v.mode=preset.mode||'mixed';if(p?.[preset.channel]&&!v.private.includes(preset.channel))v.private=[...v.private,preset.channel]}
      return `<section class="h-card" data-site="${esc(s)}"><div class="h-split"><b>${logo(s)} ${esc(state.boards[s].name)}</b><select class="field" name="mode" aria-label="${esc(state.boards[s].name)} 访问方式">${options({inherit:'沿用默认',...modes},v.mode)}</select></div>
        ${p?credentialCard(s,info.bindings[s]):''}
+       <div class="h-browser h-credential"><b>浏览器按次授权</b>
+       ${note('在原站登录后选择可见链接。保存访问模式不会自动读取，也不会保存登录状态。')}
+       ${btn('saveRead','保存并打开浏览器授权',s)}</div>
        <label><input type="checkbox" name="public" ${checked(v.public)}> 公共内容</label>
        ${p?Object.entries(p).filter(([k])=>k!=='public').map(([k,n])=>`<label><input name="channel" type="checkbox" value="${k}" ${checked(v.private.includes(k))}> ${esc(n)}</label>`).join(''):''}
        <small class="h-status"></small>
@@ -56,6 +59,7 @@ const Hub=(()=>{
    document.querySelectorAll('#h-sites [data-site]').forEach(e=>{
      const mode=e.querySelector('select').value,cur=mode==='inherit'?$('#h-default').value:mode;
      const s=e.dataset.site,p=info.providers[s],anon=cur==='anonymous';
+     e.querySelector('.h-browser').hidden=anon;
      if(p){
        const remove=e.querySelector('[name=remove]')?.checked,mount=e.querySelector('[name=mount]');
        const input=e.querySelector('input[type=password]');
@@ -67,7 +71,7 @@ const Hub=(()=>{
      }
      e.querySelectorAll('[name=channel]').forEach(box=>box.disabled=anon);
      e.querySelectorAll('[name=fallback]').forEach(box=>box.disabled=cur!=='account');
-     e.querySelector('.h-status').textContent=modes[cur]+' · '+(!p?(cur==='account'?'尚无授权接口，暂停采集':'仅支持公开来源'):anon?'不会发送令牌':cur==='mixed'?'公共榜匿名刷新，勾选的账号栏目需手动读取':'仅在信息流手动读取，公共项目取自 '+p.public)
+     e.querySelector('.h-status').textContent=modes[cur]+' · '+(!p?(cur==='account'?'暂停匿名榜单，请按次读取网页':anon?'仅采集公共榜':'公共榜匿名刷新，账号页面按次读取'):anon?'不会发送令牌':cur==='mixed'?'公共榜匿名刷新，勾选的账号栏目需手动读取':p.public?'仅在信息流手动读取，公共项目取自 '+p.public:'暂停匿名榜单，请勾选我的提醒或使用浏览器授权')
    });
    pendingCredentials()
  }
@@ -111,7 +115,7 @@ const Hub=(()=>{
    if(panel.isConnected&&dialog.open){info=next;wipeTokens();dialog.close()}
    await update();render();
    if(next.cleanupWarning)return alert('访问设置已保存，但旧令牌未能从凭据管理器删除。请到平台撤销旧令牌。');
-   toast(changes.length?'凭证与访问设置已保存。请在「我的信息流」手动读取以验证。':'已保存访问设置')
+   toast(changes.length?'凭证与访问设置已保存。请在「我的信息流」手动读取以验证。':'已保存访问设置');return true
  }
  function extensions(){
    return installed.filter(p=>p.on&&['source','parser'].includes(p.m.type)).map(({m})=>({
@@ -123,13 +127,13 @@ const Hub=(()=>{
  }
  function draw(){
    const rows=Streams.feed(privateRows,interest,on('ranking'),tab);
-   $('.date').textContent='观潮 3.5.1 Beta · 仅本机';
+   $('.date').textContent='观潮 3.6.0 Beta · 仅本机';
    $('.meta').textContent=rows.length+' 条内容 · 授权结果不进入公共榜、AI 或扩展';
    $('#switcher').innerHTML='';
    $('#extra').innerHTML=`<div class="h-tools"><button class="btn" data-stream="sources">来源管理</button><button class="btn" data-work="list">采集工坊</button>${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
    $('.tabs').hidden=false;
    $('.tabs').innerHTML=Object.entries({all:'综合',followed:'已订阅',public:'公开榜单',private:'账号内容',extra:'工坊与扩展'}).map(([k,n])=>btn('tab',n,k,tab===k?'active':'')).join('');
-   $('.actions').innerHTML=btn('clear','清空本次')+btn('read',fetching?'正在读取…':'读取账号内容','','primary');
+   $('.actions').innerHTML=btn('clear','清空本次')+'<button class="btn" data-reader="choose">浏览器授权</button>'+btn('read',fetching?'正在读取…':'读取账号内容','','primary');
    $('#content').className='';
    $('#content').innerHTML=(notice?`<p class="h-msg" role="status">${esc(notice)}</p>`:'')+(rows.length?Streams.cards():`<article class="empty"><h2>这里还没有内容</h2><p>${q?'试试清除搜索词。':tab==='followed'?'关注来源或关键词，开启「在我的信息流中优先展示」。':'可以检查来源、恢复隐藏内容，或手动读取已授权的栏目。'}</p>${tab==='followed'?'<button class="btn" data-page="bell">前往订阅中心</button>':btn('taste','兴趣与权重')}</article>`);
    $('footer').textContent='订阅命中加 40 分，不重复累加。每个兴趣词加 25 分。减少此来源扣 60 分。账号内容仅保留在当前页面内存中。'
@@ -146,15 +150,15 @@ const Hub=(()=>{
    const cfg=info.config;
    const selected=Object.keys(info.providers).filter(s=>{
      const r=cfg.sites[s]||{mode:'inherit',public:true,private:[]},m=r.mode==='inherit'?cfg.default:r.mode;
-     return m!=='anonymous'&&(r.private.length||(m==='account'&&r.public))
+     return m!=='anonymous'&&info.bindings[s]&&(r.private.length||(m==='account'&&r.public&&info.providers[s].public))
    });
    if(page!=='mine'||start!==epoch)return;
-   if(!selected.length){accessPanel();return}
+   if(!selected.length){accessPanel();toast('请选择授权方式和账号栏目，也可直接使用浏览器授权');return}
    if(!confirm('本次将使用已绑定的令牌，只读访问以下账号栏目。结果仅留在本标签页。\n'+selected.map(s=>{
      const r=cfg.sites[s]||{mode:'inherit',public:true,private:[]};
-     return state.boards[s].name+' · '+[...((r.mode==='inherit'?cfg.default:r.mode)==='account'&&r.public?[info.providers[s].public]:[]),...r.private.map(k=>labels[k])].join('、')
+     return state.boards[s].name+' · '+[...((r.mode==='inherit'?cfg.default:r.mode)==='account'&&r.public&&info.providers[s].public?[info.providers[s].public]:[]),...r.private.map(k=>labels[k])].join('、')
    }).join('\n')))return;
-   fetching=true;privateRows=[];notice='读取中…';draw();
+   fetching=true;privateRows=privateRows.filter(t=>t.s.startsWith('page:'));notice='读取中…';draw();
    const messages=[];
    try{
      for(const provider of selected){
@@ -236,6 +240,7 @@ const Hub=(()=>{
      case 'clear':clear();draw();return;
      case 'access':info=await api('access/info',{});accessPanel();return;
      case 'saveAccess':return saveAccess();
+     case 'saveRead':if(await saveAccess())Reader.open(id);return;
      case 'health':await update();health();return;
      case 'diagnose':await refresh('all');await update();health();return;
      case 'taste':taste();return;
@@ -308,5 +313,11 @@ const Hub=(()=>{
  window.addEventListener('pagehide',()=>{wipeTokens();pendingCredentials();clear();if(page==='mine')draw()});
  window.addEventListener('storage',e=>{if(e.key==='gc33.installed'){installed=load('installed',[]);extras={};applyTheme();if(page==='mine')draw()}});
  applyTheme();
- return {draw,observe,prompts,clear,extensions,configure:async(provider,mode)=>{info=await api('access/info',{});accessPanel({provider,mode,channel:'stars'})}}
+ function acceptPage(site,name,rows,kind){
+   const s='page:'+site;
+   privateRows=privateRows.filter(t=>t.s!==s).concat(rows.map((t,i)=>({...t,s,rank:i+1,group:'private',origin:name+' · '+(kind==='anonymous'?'网页预览':'本次授权')})));
+   tab='private';notice='已导入 '+rows.length+' 条，仅保留在本页。';navigate('mine')
+ }
+ function recipes(host){return on('recipe').filter(m=>new URL(m.config.url).hostname===host)}
+ return {draw,observe,prompts,clear,extensions,acceptPage,recipes,configure:async(provider,mode)=>{info=await api('access/info',{});accessPanel({provider,mode,channel:provider==='v2ex'?'notifications':'stars'})}}
 })();

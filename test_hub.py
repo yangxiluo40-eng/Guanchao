@@ -20,7 +20,7 @@ class Modes(unittest.TestCase):
         return self.call('read',revision=app.state()['accessRevision'])
     def inline(self,credentials,mode='mixed',revision=None):
         if revision is None:revision=app.state()['accessRevision']
-        return self.call('save',default=mode,sites={s:dict(access.DEFAULT,private=['stars']) for s in access.PROVIDERS},
+        return self.call('save',default=mode,sites={s:dict(access.DEFAULT,private=['stars']) for s in ('github','gitlab')},
                          credentials=credentials,revision=revision)
 
     def test_inline_bind_and_replace(self):
