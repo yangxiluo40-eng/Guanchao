@@ -18,6 +18,52 @@ class Modes(unittest.TestCase):
         self.call('save',default='anonymous',revision=app.state()['accessRevision'],sites=dict(github=dict(mode=m,private=['stars'],public=True,fallback=fallback)))
     def read(self):
         return self.call('read',revision=app.state()['accessRevision'])
+    def inline(self,credentials,mode='mixed',revision=None):
+        if revision is None:revision=app.state()['accessRevision']
+        return self.call('save',default=mode,sites={s:dict(access.DEFAULT,private=['stars']) for s in access.PROVIDERS},
+                         credentials=credentials,revision=revision)
+
+    def test_inline_bind_and_replace(self):
+        tokens={'github':self.token,'gitlab':'dummy-gitlab-only'}
+        with patch('access.fetch') as fetch:
+            result=self.inline({s:dict(method='token',token=t) for s,t in tokens.items()})
+            fetch.assert_not_called()
+        self.assertEqual(result['config']['revision'],1)
+        for s,t in tokens.items():
+            self.assertEqual(result['bindings'][s]['status'],'pending')
+            self.assertNotIn(t,json.dumps(result))
+            self.assertNotIn(t.encode(),app.DB.read_bytes())
+            with patch('access.fetch',return_value=([],'ok','')) as fetch:
+                access.route('read',dict(provider=s,confirmed=True,revision=1),app.db,app.catalog,app.ACTIVE,app.LOCK,app.CHANGE)
+                fetch.assert_called_once_with(s,'stars',t)
+        self.inline(dict(github=dict(method='token',token='replacement-only'),gitlab=dict(method='remove')))
+        self.assertEqual(list(model_store.TEMP.values()),['replacement-only'])
+        self.inline(dict(github=dict(method='remove')),mode='anonymous')
+        self.assertFalse(model_store.TEMP)
+
+    def test_inline_rollback(self):
+        self.call('bind',token=self.token)
+        before=self.call('info')
+        with self.assertRaises(Rejected):
+            self.inline(dict(github=dict(method='token',token='replacement-only'),gitlab=dict(method='token',token='bad')))
+        self.assertEqual(before,self.call('info'))
+        self.assertEqual(list(model_store.TEMP.values()),[self.token])
+
+    def test_inline_no_anonymous_or_unsupported(self):
+        entry=dict(method='token',token=self.token)
+        with self.assertRaises(Rejected):self.inline(dict(github=entry),mode='anonymous')
+        with self.assertRaises(Rejected):self.inline(dict(bili=entry))
+        with self.assertRaises(Rejected):self.inline(dict(github=entry),revision=1)
+        self.assertFalse(model_store.TEMP)
+        self.assertEqual(app.state()['accessRevision'],0)
+
+    def test_inline_mount(self):
+        with patch.dict('os.environ',{'GC_CONTAINER':'1'}),patch('access.Path.read_text',return_value=self.token):
+            result=self.inline(dict(gitlab=dict(method='mount')))
+        self.assertTrue(result['bindings']['gitlab']['mount'])
+        self.assertFalse(model_store.TEMP)
+        self.assertNotIn(self.token,json.dumps(result))
+
     def test_anon_no_credentials(self):
         self.call('bind',token=self.token)
         with patch('access.fetch') as fn,self.assertRaises(Rejected):self.read()

@@ -320,7 +320,7 @@ def state():
                         t['previousRank']=prev.get(t['title'])
                         t['delta']=prev[t['title']]-t['rank'] if t['title'] in prev else 'new'
             boards[s]=dict(**asdict(source),access='fallback' if access.rule(policy,s)['mode']=='account' else 'anonymous',last=last,error=error,stamp=stamp,rows=rows,previousStamp=previous[0] if previous else 0)
-    return dict(boards=boards,active=active,version='3.5.0-beta',edition=EDITION,mode=feed.MODE,projects=json.loads(pool[1]) if pool else [],projectTime=pool[0] if pool else 0,**cfg)
+    return dict(boards=boards,active=active,version='3.5.1-beta',edition=EDITION,mode=feed.MODE,projects=json.loads(pool[1]) if pool else [],projectTime=pool[0] if pool else 0,**cfg)
 
 def history(src,title):
     with db() as c:
@@ -416,7 +416,7 @@ def main():
         threading.Thread(target=workshop.scheduler,args=(db,),daemon=True).start()
         threading.Thread(target=engine.scheduler,args=(db,state),daemon=True).start()
         threading.Thread(target=schedule,daemon=True).start()
-    print('Guanchao 3.5.0-beta '+EDITION+' | '+addr+' | Ctrl+C to stop',flush=True)
+    print('Guanchao 3.5.1-beta '+EDITION+' | '+addr+' | Ctrl+C to stop',flush=True)
     if not args.no_browser and not CONTAINER: webbrowser.open(addr)
     with server:
         try: server.serve_forever()

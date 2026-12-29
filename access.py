@@ -83,6 +83,9 @@ def overview(c):
     return dict(config=config(c),bindings=records,windows=model_store.WINDOWS,
                 providers={s:{k:v[0] for k,v in info[2].items()} for s,info in PROVIDERS.items()})
 
+def validate_token(token):
+    require(isinstance(token,str) and re.fullmatch(r'[A-Za-z0-9_.-]{12,1024}',token),'请检查令牌格式或挂载文件。无需输入密码或 Cookie。')
+
 def bind(c,s,b):
     require(s in PROVIDERS and b.get('confirmed') is True)
     row=c.execute('SELECT ref FROM bindings WHERE provider=?',(s,)).fetchone()
@@ -96,7 +99,7 @@ def bind(c,s,b):
     mount=b.get('mount') is True
     require(not mount or os.environ.get('GC_CONTAINER')=='1')
     token=secret('mount',s) if mount else b.get('token','')
-    require(isinstance(token,str) and re.fullmatch(r'[A-Za-z0-9_.-]{12,1024}',token),'请检查令牌格式或挂载文件。无需输入密码或 Cookie。')
+    validate_token(token)
     ref='mount' if mount else secrets.token_hex(16)
     if not mount:model_store.credential('set',ref,token)
     if row and row[0]!='mount':model_store.credential('delete',row[0])
@@ -129,16 +132,54 @@ def fetch(s,channel,token):
         return rows,'ok',r.getheader('github-authentication-token-expiration','')[:90]
     finally:conn.close()
 
+def save_access(b,db,sites,active,change):
+    """Keep secrets out of the config and stage new references before retiring old ones."""
+    require(not active,'请待当前采集结束后保存。')
+    credentials=b.get('credentials',{})
+    require(type(credentials) is dict and credentials.keys()<=PROVIDERS.keys())
+    created=[]
+    retired=[]
+    try:
+        with db() as c:
+            cfg=save(c,b,sites(c))
+            for s,entry in credentials.items():
+                require(s in cfg['sites'] and type(entry) is dict)
+                method=entry.get('method')
+                require(method in ('token','mount','remove'))
+                require(set(entry)==({'method','token'} if method=='token' else {'method'}))
+                old=c.execute('SELECT ref FROM bindings WHERE provider=?',(s,)).fetchone()
+                if old and old[0]!='mount':retired.append(old[0])
+                if method=='remove':
+                    c.execute('DELETE FROM bindings WHERE provider=?',(s,))
+                    continue
+                require(rule(cfg,s)['mode']!='anonymous','匿名模式不能绑定新凭证。')
+                mount=method=='mount'
+                require(not mount or os.environ.get('GC_CONTAINER')=='1')
+                token=secret('mount',s) if mount else entry['token']
+                validate_token(token)
+                ref='mount' if mount else secrets.token_hex(16)
+                if not mount:
+                    model_store.credential('set',ref,token)
+                    created.append(ref)
+                c.execute('INSERT OR REPLACE INTO bindings VALUES(?,?,?,?)',(s,ref,'pending',''))
+            result=overview(c)
+    except Exception:
+        for ref in created:model_store.credential('delete',ref)
+        raise
+    change.set()
+    for ref in retired:
+        try:model_store.credential('delete',ref)
+        except (Rejected,OSError):
+            result['cleanupWarning']=True
+    return result
+
 def route(action,b,db,sites,active,lock,change):
     require(GATE.acquire(False),'有账号操作正在进行，请稍后再试。')
     try:
+        if action=='save':
+            with lock:return save_access(b,db,sites,active,change)
         with lock,db() as c:
             if action=='info':return overview(c)
-            if action=='save':
-                require(not active,'请待当前采集结束后保存。')
-                save(c,b,sites(c))
-                change.set()
-                return overview(c)
             s=b['provider']
             require(s in PROVIDERS)
             if action in ('bind','remove'):

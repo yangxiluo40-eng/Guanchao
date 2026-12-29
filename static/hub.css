@@ -75,3 +75,13 @@ dialog:has(.hub){max-width:min(660px,94vw)}
 .sc-list .sc-label{background:var(--tint);border-radius:6px;padding:2px 7px;color:var(--ink)}
 .sc-list .buttons .btn{font-size:12px;height:30px}
 @media(max-width:600px){.sc-grid{grid-template-columns:1fr;gap:0}.sc-picks{grid-template-columns:repeat(2,minmax(0,1fr))}.sc-top .buttons{width:auto}.sc-source .btn{width:auto}.sc-tabs .btn{width:auto}}
+
+.h-credential{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--tint);margin-top:12px;font-size:13px}
+.h-credential [hidden],.h-credential[hidden]{display:none}
+.h-credential .field{margin:7px 0;background:var(--card);font-size:15px}
+.h-credential small,.h-binding,#h-pending{font-size:12px;color:var(--muted)}
+.h-credential small{display:block}
+.h-credential a{margin-top:8px}
+.h-binding[data-status=ok]{color:#23836e}
+.h-binding:is([data-status=missing],[data-status=expired],[data-status=error]){color:var(--accent)}
+#h-pending{margin-right:auto}

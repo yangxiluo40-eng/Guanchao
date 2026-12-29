@@ -206,7 +206,7 @@ function render(){
  document.body.classList.toggle('personal',page==='mine'||page==='bell');
  $('#switcher').classList.toggle('fixed-bar',page==='boards'&&!!prefs.stickBar);
  if(page==='mine'){isSample=false;Hub.draw();return}
- if(page==='bell'){isSample=false;$('.date').innerHTML+=' · 3.5.0-beta';Streams.renderBell();return}
+ if(page==='bell'){isSample=false;$('.date').innerHTML+=' · 3.5.1-beta';Streams.renderBell();return}
  $('#switcher').innerHTML=page==='boards'?platformBar():'';
  $('.meta').innerHTML=`<span><b>${sources}</b> 个平台</span><em></em><span><b>${items.length}</b> 条${page==='saved'?'收藏':'热点'}</span>${page==='saved'?'':`<em></em><button data-do="settings"><i class="dot ${isSample||hasCache||!latest?'amber':''}"></i>${offline}</button>`}`;
  $('#extra').innerHTML=page==='rise'?compareHeader():'';
@@ -217,7 +217,7 @@ function render(){
  const online=state.edition==='online';
 
  $('.tools [data-do="settings"]').title=online?'阅读设置':'采集设置';
- $('.date').innerHTML+=' · 3.5.0-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
+ $('.date').innerHTML+=' · 3.5.1-beta · '+(online?'在线版':preview?'离线预览':state.edition==='docker'?'Docker 版':'Windows 版');
  $('.actions').innerHTML=(!online&&!preview&&page==='home'?'<button class="btn" data-work="list">采集工坊</button>':'')+(adjustable?`<button class="btn adjust ${customOn?'filtered':''}" data-do="criteria">${ico('filter')}${customOn?'已自定义':'筛选标准'}</button>`:'')+`<button class="btn ai-hub" data-studio="home">${ico('ai')}插件中心</button>`+(page==='home'?`
  <button class="btn" data-do="sites">${ico('plus')}${online?"下载部署":"添加网站"}</button><button class="btn brief" data-do="brief">${ico('ai')}热点简报</button>`:'')+
  (page==='saved'?`<button data-do="export" class="btn">${ico('download')}导出</button>`:`<button class="btn refresh" data-sync="${page==='boards'?platform:'all'}" ${waiting?'disabled':''}>${ico('sync',waiting?'spin':'')}${waiting?'采集中':'刷新'}</button>`);
@@ -303,8 +303,8 @@ function exportSaved(){
 }
 async function update(){
  const data=await api('state');
- if(data.version!=='3.5.0-beta'||!['windows','docker'].includes(data.edition)){
-   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.5.0-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
+ if(data.version!=='3.5.1-beta'||!['windows','docker'].includes(data.edition)){
+   document.querySelector('#content').textContent='版本不一致。请关闭旧的观潮服务，完整解压 3.5.1-beta 后双击 Start.cmd，打开对应版本的本地地址 。';
    return
  }
  if(data.edition==='online'&&prefs.hiddenSources)data.enabled=data.enabled.filter(s=>!prefs.hiddenSources.includes(s));

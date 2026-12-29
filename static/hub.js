@@ -14,42 +14,104 @@ const Hub=(()=>{
  const on=t=>installed.filter(p=>p.on&&p.m.type===t).map(p=>p.m);
  const prompts=()=>on('ai').map(m=>['ext-'+m.id,m.name,'社区指令 · 发送前核对内容',m.config.instruction]);
  function shell(title,html){modal(title,`<div class="hub">${html}<p id="h-error" role="alert"></p></div>`)}
+ function credentialCard(s,record){
+   const name=esc(state.boards[s].name),github=s==='github';
+   const link=github?'https://github.com/settings/personal-access-tokens':'https://gitlab.com/-/user_settings/personal_access_tokens';
+   const status={ok:'已读取',pending:'已绑定，待读取',missing:'需重新绑定',expired:'授权失效',error:'请检查权限'};
+   const binding=record?status[record.status]+(record.mount?' · 挂载':'')+(record.expires?' · '+record.expires:''):'尚未绑定';
+   return `<div class="h-credential">
+     <div class="h-split"><b>${name} 凭证</b><span class="h-binding" data-status="${esc(record?.status||'none')}">${esc(binding)}</span></div>
+     <div class="h-entry">
+       <div class="h-split"><label for="token-${s}">个人访问令牌</label><a target="_blank" rel="noopener noreferrer" href="${link}">平台令牌设置 ↗</a></div>
+       <input type="password" id="token-${s}" class="field" autocomplete="new-password" spellcheck="false" autocapitalize="off" maxlength="1024"
+         placeholder="${record?'填入新令牌替换，留空保留原绑定':'粘贴 '+name+' 的访问令牌'}" aria-describedby="hint-${s}">
+       <small id="hint-${s}">${github?'仅读取时发给 api.github.com。按栏目选只读权限。':'仅读取时发给 gitlab.com。建议使用 read_api。'}${info.windows?'保存在 Windows 凭据管理器。':'手填令牌仅在本次服务运行期间有效。'}</small>
+       ${state.edition==='docker'?'<label><input type="checkbox" name="mount"> 使用挂载文件</label>':''}
+     </div>
+     ${record?'<label><input type="checkbox" name="remove"> 保存时解除本机绑定</label>':''}
+   </div>`
+ }
  function accessPanel(preset){
    const cfg=info.config;
    const keys=Object.keys(state.boards).sort((a,b)=>Number(!!info.providers[b])-Number(!!info.providers[a]));
    shell('身份与访问',`<label>默认访问模式<select class="field" id="h-default">${options(modes,cfg.default)}</select></label>
-   ${note('匿名只采公共内容。混合模式匿名采公共榜，手动读取账号内容。账号模式仅按授权读取，未适配的平台会暂停。公开榜单的刷新频率仍由采集设置控制。')}
-   <div class="buttons">${btn('accounts','管理凭证')}</div><div id="h-sites">${keys.map(s=>{
+   ${note('在下方平台选择「账号授权访问」或「混合访问」，即可填写个人令牌。请勿输入登录密码或 Cookie。账号内容仅在你确认读取后获取。')}
+   <div id="h-sites" data-revision="${cfg.revision}">${keys.map(s=>{
      const v={...(cfg.sites[s]||{mode:'inherit',public:true,private:[],fallback:false})},p=info.providers[s];
      if(preset?.provider===s){v.mode=preset.mode||'mixed';v.private=[preset.channel]}
-     const record=info.bindings[s];
-     return `<section class="h-card" data-site="${esc(s)}"><div class="h-split"><b>${logo(s)} ${esc(state.boards[s].name)}</b><select class="field" name="mode">${options({inherit:'沿用默认',...modes},v.mode)}</select></div>
+     return `<section class="h-card" data-site="${esc(s)}"><div class="h-split"><b>${logo(s)} ${esc(state.boards[s].name)}</b><select class="field" name="mode" aria-label="${esc(state.boards[s].name)} 访问方式">${options({inherit:'沿用默认',...modes},v.mode)}</select></div>
+       ${p?credentialCard(s,info.bindings[s]):''}
        <label><input type="checkbox" name="public" ${checked(v.public)}> 公共内容</label>
        ${p?Object.entries(p).filter(([k])=>k!=='public').map(([k,n])=>`<label><input name="channel" type="checkbox" value="${k}" ${checked(v.private.includes(k))}> ${esc(n)}</label>`).join(''):''}
        <small class="h-status"></small>
-       ${p?`<label><input name="fallback" type="checkbox" ${checked(v.fallback)}> 缺少凭证或授权失效时，允许公共内容转为匿名</label>
-       <p>${record?esc(({ok:'已读取',pending:'已绑定，待读取',missing:'需重新绑定',expired:'授权失效',error:'请检查权限'})[record.status]):'尚未绑定'} · ${esc(record?.expires||'有效期由平台管理')}</p>`:''}
+       ${p?`<label><input name="fallback" type="checkbox" ${checked(v.fallback)}> 缺少凭证或授权失效时，允许公共内容转为匿名</label>`:''}
      </section>`
    }).join('')}</div>
-   <div class="h-sticky">${btn('accounts','管理凭证')}${btn('saveAccess','保存访问设置','','primary')}</div>`);
-   describe()
+   <div class="h-sticky"><span role="status" id="h-pending"></span>${btn('saveAccess','保存访问设置','','primary')}</div>`);
+   describe();
+   if(preset)document.querySelector('#h-sites [data-site="'+CSS.escape(preset.provider)+'"]')?.scrollIntoView({block:'nearest'})
  }
  function describe(){
+   if(!info||!$('#h-sites'))return;
    document.querySelectorAll('#h-sites [data-site]').forEach(e=>{
      const mode=e.querySelector('select').value,cur=mode==='inherit'?$('#h-default').value:mode;
-     const p=info.providers[e.dataset.site];
-     e.querySelectorAll('[name=channel]').forEach(box=>box.disabled=cur==='anonymous');
+     const s=e.dataset.site,p=info.providers[s],anon=cur==='anonymous';
+     if(p){
+       const remove=e.querySelector('[name=remove]')?.checked,mount=e.querySelector('[name=mount]');
+       const input=e.querySelector('input[type=password]');
+       e.querySelector('.h-credential').hidden=anon&&!info.bindings[s];
+       e.querySelector('.h-entry').hidden=anon||!!remove;
+       if(mount&&(anon||remove))mount.checked=false;
+       input.disabled=anon||!!remove||!!mount?.checked;
+       if(input.disabled)input.value=''
+     }
+     e.querySelectorAll('[name=channel]').forEach(box=>box.disabled=anon);
      e.querySelectorAll('[name=fallback]').forEach(box=>box.disabled=cur!=='account');
-     e.querySelector('.h-status').textContent=modes[cur]+' · '+(!p?(cur==='account'?'尚无授权接口，暂停采集':'仅支持公开来源'):cur==='anonymous'?'不会发送令牌':cur==='mixed'?'公共榜与私人条目分开读取':'仅在信息流手动读取，公共项目取自 '+p.public)
-   })
+     e.querySelector('.h-status').textContent=modes[cur]+' · '+(!p?(cur==='account'?'尚无授权接口，暂停采集':'仅支持公开来源'):anon?'不会发送令牌':cur==='mixed'?'公共榜匿名刷新，勾选的账号栏目需手动读取':'仅在信息流手动读取，公共项目取自 '+p.public)
+   });
+   pendingCredentials()
  }
- function accounts(){
-   shell('账号凭证','<button type="button" class="btn" data-studio="authGuide">如何申请和绑定令牌？</button>'+note('仅接受平台令牌。不读取浏览器 Cookie，不要输入密码。建议短期、只读、最小范围。绑定本身不联网。移除仅解除本地绑定，平台端撤销请前往各自的令牌设置。')+
-   note(info.windows?'保存在 Windows 凭据管理器。':'手填令牌仅留在服务进程内存。Docker 也可使用只读挂载。')+
-   Object.keys(info.providers).map(s=>`<section class="h-card"><div class="h-split"><b>${esc(state.boards[s].name)}</b><a target="_blank" rel="noreferrer" href="${s==='github'?'https://github.com/settings/personal-access-tokens':'https://gitlab.com/-/user_settings/personal_access_tokens'}">平台令牌设置 ↗</a></div>
-   ${note(s==='github'?'只发送给 api.github.com。选择所需的只读星标或关注权限。':'只发送给 gitlab.com。建议使用 read_api。')}
-   <input type="password" id="token-${s}" class="field" autocomplete="new-password" placeholder="输入新令牌" maxlength="1024">
-   <div class="buttons">${btn('bind',info.bindings[s]?'替换绑定':'绑定令牌',s)}${state.edition==='docker'?btn('mount','使用挂载',s):''}${info.bindings[s]?btn('remove','解除绑定',s):''}</div></section>`).join('')+btn('access','返回访问设置'))
+ function pendingCredentials(){
+   const panel=$('#h-sites');
+   if(!panel)return;
+   const count=[...panel.querySelectorAll('input[type=password]:enabled')].filter(x=>x.value.trim()).length+panel.querySelectorAll('[name=mount]:checked').length;
+   const removed=panel.querySelectorAll('[name=remove]:checked').length;
+   $('#h-pending').textContent=[count?'待绑定 '+count+' 个平台':'',removed?'待解除 '+removed+' 个平台':''].filter(Boolean).join(' · ');
+   $('[data-hub=saveAccess]').textContent=count?'绑定并保存':removed?'解除并保存':'保存访问设置'
+ }
+ function wipeTokens(){
+   document.querySelectorAll('#h-sites input[type=password]').forEach(input=>input.value='')
+ }
+ async function saveAccess(){
+   const panel=$('#h-sites'),sites={},credentials={},changes=[];
+   if(!info||panel.dataset.revision!==String(info.config.revision))throw Error('访问设置已变化，请重新打开。');
+   for(const el of panel.querySelectorAll('[data-site]')){
+     const s=el.dataset.site;
+     sites[s]={mode:el.querySelector('select').value,public:el.querySelector('[name=public]').checked,private:[...el.querySelectorAll('[name=channel]:checked')].map(x=>x.value),fallback:!!el.querySelector('[name=fallback]')?.checked};
+     const input=el.querySelector('input[type=password]');
+     if(!input)continue;
+     if(el.querySelector('[name=remove]')?.checked)credentials[s]={method:'remove'};
+     else if(el.querySelector('[name=mount]')?.checked)credentials[s]={method:'mount'};
+     else if(!input.disabled&&input.value.trim()){
+       const token=input.value.trim();
+       if(!/^[A-Za-z0-9_.-]{12,1024}$/.test(token)){
+         input.focus();input.setCustomValidity('请检查个人访问令牌格式。请勿输入密码或 Cookie。');input.reportValidity();input.setCustomValidity('');return
+       }
+       credentials[s]={method:'token',token}
+     }
+     if(credentials[s])changes.push(state.boards[s].name+' · '+(credentials[s].method==='remove'?'解除本机绑定，平台令牌需另行撤销':(info.bindings[s]?'替换':'绑定')+(credentials[s].method==='mount'?'挂载文件':'个人访问令牌')))
+   }
+   if(!confirm([...changes,'保存后将调整后台公共采集。账号内容仍需手动读取，保存时不向平台发送令牌。'].join('\n')))return;
+   const payload={default:$('#h-default').value,sites,credentials,revision:Number(panel.dataset.revision),confirmed:true};
+   const body=panel.closest('.hub');
+   body.inert=true;
+   let next;
+   try{next=await api('access/save',payload)}finally{body.inert=false}
+   clear();
+   if(panel.isConnected&&dialog.open){info=next;wipeTokens();dialog.close()}
+   await update();render();
+   if(next.cleanupWarning)return alert('访问设置已保存，但旧令牌未能从凭据管理器删除。请到平台撤销旧令牌。');
+   toast(changes.length?'凭证与访问设置已保存。请在「我的信息流」手动读取以验证。':'已保存访问设置')
  }
  function extensions(){
    return installed.filter(p=>p.on&&['source','parser'].includes(p.m.type)).map(({m})=>({
@@ -61,7 +123,7 @@ const Hub=(()=>{
  }
  function draw(){
    const rows=Streams.feed(privateRows,interest,on('ranking'),tab);
-   $('.date').textContent='观潮 3.5.0 Beta · 仅本机';
+   $('.date').textContent='观潮 3.5.1 Beta · 仅本机';
    $('.meta').textContent=rows.length+' 条内容 · 授权结果不进入公共榜、AI 或扩展';
    $('#switcher').innerHTML='';
    $('#extra').innerHTML=`<div class="h-tools"><button class="btn" data-stream="sources">来源管理</button><button class="btn" data-work="list">采集工坊</button>${btn('access','身份与访问')}${btn('taste','兴趣与权重')}${btn('extensions','扩展中心')}${btn('health','采集诊断')}</div>`;
@@ -173,23 +235,7 @@ const Hub=(()=>{
      case 'read':await read();return;
      case 'clear':clear();draw();return;
      case 'access':info=await api('access/info',{});accessPanel();return;
-     case 'accounts':if(!confirm('未保存的访问设置将丢失，继续管理凭证？'))return;accounts();return;
-     case 'bind':case 'mount':case 'remove':{
-       const input=$('#token-'+id);
-       if(!confirm(a==='remove'?'解除本机绑定？请另行撤销平台令牌或删除挂载文件。':'只为 '+id+' 绑定令牌？不会授予插件读取权限。'))return;
-       const token=input.value;input.value='';
-       info=await api('access/'+(a==='remove'?'remove':'bind'),{provider:id,mount:a==='mount',token,confirmed:true});
-       clear();accounts();await update();if(page==='mine')draw();toast('绑定设置已更新');return
-     }
-     case 'saveAccess':{
-       const sites={};
-       document.querySelectorAll('#h-sites [data-site]').forEach(el=>{
-         sites[el.dataset.site]={mode:el.querySelector('select').value,public:el.querySelector('[name=public]').checked,private:[...el.querySelectorAll('[name=channel]:checked')].map(x=>x.value),fallback:!!el.querySelector('[name=fallback]')?.checked}
-       });
-       if(!confirm('保存后会调整后台公共采集。账号内容仍需手动读取。'))return;
-       info=await api('access/save',{default:$('#h-default').value,sites,revision:info.config.revision,confirmed:true});
-       clear();dialog.close();await update();render();toast('已保存访问设置');return
-     }
+     case 'saveAccess':return saveAccess();
      case 'health':await update();health();return;
      case 'diagnose':await refresh('all');await update();health();return;
      case 'taste':taste();return;
@@ -257,8 +303,9 @@ const Hub=(()=>{
      previewList(await api('ext/validate',{file:btoa(raw)}))
    }catch(err){report(err)}
  });
- document.addEventListener('close',e=>{if(e.target===dialog)document.querySelectorAll('[id^=token-]').forEach(x=>x.value='')},true);
- window.addEventListener('pagehide',()=>{clear();if(page==='mine')draw()});
+ document.addEventListener('input',e=>{if(e.target.matches('#h-sites input[type=password]'))pendingCredentials()});
+ document.addEventListener('close',e=>{if(e.target===dialog&&!dialog.open)wipeTokens()},true);
+ window.addEventListener('pagehide',()=>{wipeTokens();pendingCredentials();clear();if(page==='mine')draw()});
  window.addEventListener('storage',e=>{if(e.key==='gc33.installed'){installed=load('installed',[]);extras={};applyTheme();if(page==='mine')draw()}});
  applyTheme();
  return {draw,observe,prompts,clear,extensions,configure:async(provider,mode)=>{info=await api('access/info',{});accessPanel({provider,mode,channel:'stars'})}}
